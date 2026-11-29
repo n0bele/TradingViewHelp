@@ -347,6 +347,30 @@ fn build_end_to_end() {
         !m.resources().join("app.asar").exists(),
         "asar 应该已被目录取代"
     );
+
+    // 页内守卫落在 preload 里，主进程补丁全绿**不代表**它们在。重建副本是用户最常走的路，
+    // 这里直接对产物断言：两个守卫都必须就位，且各只有一份（重复注入会让脚本跑两遍）。
+    let preload = m
+        .index_js()
+        .parent()
+        .expect("index.js 应有父目录")
+        .join("preload")
+        .join("platform-preload.js");
+    let p = fs::read_to_string(&preload).expect("副本里读不到 preload");
+    assert_eq!(
+        p.matches(patch::PROMO_GUARD_MARK).count(),
+        1,
+        "重建副本后推广守卫应恰好一份"
+    );
+    assert_eq!(
+        p.matches(patch::INTRADAY_GUARD_MARK).count(),
+        1,
+        "重建副本后日内周期守卫应恰好一份"
+    );
+    assert!(
+        p.contains("forcefeaturetoggle.intraday_essential_"),
+        "日内守卫没写进 preload，分钟/小时周期仍会被降级"
+    );
     let _ = fs::remove_dir_all(&dest);
 }
 

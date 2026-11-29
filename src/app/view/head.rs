@@ -263,6 +263,13 @@ impl App {
                     toggled = true;
                 }
                 if ui
+                    .checkbox(&mut self.cfg.intraday_unlock, t.cb_intraday)
+                    .on_hover_text(t.cb_intraday_hint)
+                    .changed()
+                {
+                    toggled = true;
+                }
+                if ui
                     .checkbox(&mut self.cfg.no_auto_update, t.cb_noupdate)
                     .on_hover_text(t.cb_noupdate_hint)
                     .changed()

@@ -78,6 +78,8 @@ pub struct S {
     pub cb_noupdate_hint: &'static str,
     pub cb_alerts: &'static str,
     pub cb_alerts_hint: &'static str,
+    pub cb_intraday: &'static str,
+    pub cb_intraday_hint: &'static str,
     pub usage: &'static str,
     pub usage_note: &'static str,
     pub tray_show: &'static str,

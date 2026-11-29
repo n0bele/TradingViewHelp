@@ -57,6 +57,12 @@ pub struct Flags {
     /// 本地指标报警：图表页注入报警引擎（设置页 + 指标条件求值），
     /// 命中后由主进程发系统通知 / 邮件。不涉及服务端报警配额。
     pub alerts: bool,
+    /// 日内周期解锁（1m/5m/15m/30m/1h…）：服务端把 119 个交易所的日内数据
+    /// 划进 Essential 档，客户端 `isIntradayExchangeRestricted` 据此把分钟周期
+    /// 强制降级成日线并弹 "Unlock intraday intervals"。preload 里按应用自带的
+    /// `FeatureToggle` 通道逐个关掉 `intraday_essential_<交易所>` 即可（实测
+    /// A 股/港股 1m 正常出图、零弹窗）。
+    pub intraday_unlock: bool,
 }
 
 impl Default for Flags {
@@ -70,6 +76,7 @@ impl Default for Flags {
             no_auto_update: true,
             auto_recover: true,
             alerts: true,
+            intraday_unlock: true,
         }
     }
 }
@@ -573,31 +580,61 @@ const PRELOAD_BRIDGE_MARK: &str = "/*tvx-alerts-bridge*/";
 /// preload 里 `process.contextIsolated` 为真（实测），所以必须走 contextBridge。
 const PRELOAD_BRIDGE: &str = "\n;(function(){/*tvx-alerts-bridge*/try{var e=require(\"electron\");if(!e||!e.contextBridge||!e.ipcRenderer)return;e.contextBridge.exposeInMainWorld(\"__TVX_ALERTS__\",{get:function(){return e.ipcRenderer.invoke(\"tvx-alerts:get\")},save:function(c){return e.ipcRenderer.invoke(\"tvx-alerts:save\",c)},state:function(s){return e.ipcRenderer.invoke(\"tvx-alerts:state\",s)},fire:function(p){return e.ipcRenderer.invoke(\"tvx-alerts:fire\",p)},test:function(k){return e.ipcRenderer.invoke(\"tvx-alerts:test\",k)},dump:function(d){return e.ipcRenderer.invoke(\"tvx-alerts:dump\",d)}})}catch(err){console.error(\"[tvx-alerts-bridge]\",err)}})();\n";
 
-/// 去掉 preload 里的桥（整行），并把因此留下的多余空行收掉，保证撤回后与原文一致。
+/// 去掉 preload 里的桥（整行），并把注入时前置的那个换行一并收掉。
+///
+/// 不能再用"删行 + 尾部收空行"的老写法：preload 里现在会连续挂桥、推广守卫、
+/// 日内守卫三段（各自以 `\n` 起头），桥如果是中间那段，删掉它会同时留下前后两个
+/// 空行，尾部收空行又碰不到它们（末尾不是桥）——反复开关后 preload 会攒空行，
+/// 回不到官方原文。统一走 [`strip_marked_line`]：删哪一行就连它前面那个换行一起收。
 fn strip_bridge(src: &str) -> String {
-    let mut out = String::new();
-    for line in src.split_inclusive('\n') {
-        if !line.contains(PRELOAD_BRIDGE_MARK) {
-            out.push_str(line);
-        }
-    }
-    while out.ends_with("\n\n") {
-        out.pop();
-    }
-    out
+    strip_marked_line(src, PRELOAD_BRIDGE_MARK)
 }
 
 /// 去掉 preload 里的推广守卫（整行），同样收掉多余空行。
 fn strip_promo_guard(src: &str) -> String {
+    strip_marked_line(src, PROMO_GUARD_MARK)
+}
+
+/// 按「整行含标记」撤回一段 preload 注入。守卫脚本都是单行追加，
+/// 所以整行删掉即可回到官方原文；追加时前置的那个换行一并收掉。
+fn strip_marked_line(src: &str, mark: &str) -> String {
+    if !src.contains(mark) {
+        return src.to_string();
+    }
     let mut out = String::new();
     for line in src.split_inclusive('\n') {
-        if !line.contains(PROMO_GUARD_MARK) {
-            out.push_str(line);
+        if line.contains(mark) {
+            // 追加形态是 `原文 + "\n" + 守卫行 + "\n"`，守卫前面那个空行是注入时加的。
+            // 撤回时连它一起收掉，否则每开关一次就多一行空行（两次之后 preload 尾部
+            // 会攒出一串空行，回不到原文）。这里只 pop 一个字符：原文自己的换行不动。
+            if out.ends_with('\n') {
+                out.pop();
+            }
+            continue;
         }
+        out.push_str(line);
     }
-    while out.ends_with("\n\n") {
-        out.pop();
+    out
+}
+
+/// 确保 preload 里只有一段带 `mark` 的注入，且与 `js` 逐字一致。
+///
+/// - 已存在且内容相同 → 原样返回（幂等，不重写文件）；
+/// - 存在但内容不同 → 先撤旧行再追加（脚本升级后老副本能被顺带更新，
+///   否则只认标记的话，改了守卫正文老副本永远拿不到新版本）；
+/// - 不存在 → 追加。
+fn ensure_marked_line(src: &str, mark: &str, js: &str) -> String {
+    let want = js.trim();
+    if src.contains(mark)
+        && src
+            .split_inclusive('\n')
+            .filter(|line| line.contains(mark))
+            .all(|line| line.trim() == want)
+    {
+        return src.to_string();
     }
+    let mut out = strip_marked_line(src, mark);
+    out.push_str(js);
     out
 }
 
@@ -630,11 +667,12 @@ pub fn install_assets(app_dir: &Path, flags: &Flags) -> Result<Vec<String>> {
     }
 
     if !preload.is_file() {
-        if flags.alerts || flags.adblock {
-            // 桥是报警功能的前提；守卫是"自动升级墙"的第一道拦截。缺了都得说清楚，
-            // 否则副本看起来"构建成功"，实际功能静默失效。
+        if flags.alerts || flags.adblock || flags.intraday_unlock {
+            // 桥是报警功能的前提；守卫是"自动升级墙 / 日内周期降级"的第一道拦截。
+            // 缺了都得说清楚，否则副本看起来"构建成功"，实际功能静默失效。
             warnings.push(format!(
-                "preload 路径不存在（{}），报警桥/推广守卫写不进去——报警与广告拦截的页内部分将不可用。\
+                "preload 路径不存在（{}），报警桥/推广守卫/日内周期守卫写不进去——\
+                 报警、广告拦截与日内周期解锁的页内部分将不可用。\
                  处理：点「重建副本」重建；仍不行说明该版本目录结构不同，请反馈",
                 preload.display()
             ));
@@ -656,13 +694,36 @@ pub fn install_assets(app_dir: &Path, flags: &Flags) -> Result<Vec<String>> {
         out = strip_bridge(&out);
     }
 
-    // 推广守卫：跟随「拦截广告弹窗」，开则写、关则撤（撤回后与官方原文逐字一致）。
+    // 推广守卫：跟随「拦截广告弹窗」，开则写、关则撤。
+    // 关的时候要补一行清理：`forcefeaturetoggle.*` 写在 localStorage 里是持久化的，
+    // 只撤注入的话升级墙会一直被压着，开关与行为不一致。
     if flags.adblock {
-        if !out.contains(PROMO_GUARD_MARK) {
-            out.push_str(PROMO_GUARD_JS);
+        if out.contains(PROMO_CLEAN_MARK) {
+            out = strip_marked_line(&out, PROMO_CLEAN_MARK);
         }
+        out = ensure_marked_line(&out, PROMO_GUARD_MARK, PROMO_GUARD_JS);
     } else if out.contains(PROMO_GUARD_MARK) {
         out = strip_promo_guard(&out);
+        out = ensure_marked_line(&out, PROMO_CLEAN_MARK, PROMO_CLEAN_JS);
+    }
+
+    // 日内周期守卫：跟随「日内周期解锁」，开则写守卫、关则写清理。
+    //
+    // 关的时候**总是**写清理行，不只在"当前 preload 里还有守卫"时才写。原因：
+    // 守卫写进 localStorage 的键是持久化的，而副本可以换（重建副本 = 一份全新的
+    // 官方 preload）。若只在"看到守卫"时补清理，那么「关开关 → 重建副本 → 启动」
+    // 这条路会用干净 preload 覆盖掉清理行，档案里遗留的 119 个 false 键继续生效：
+    // 开关写着关、行为却是开。清理行本身是幂等的（键已删就是空操作），所以常驻无副作用。
+    if flags.intraday_unlock {
+        if out.contains(INTRADAY_CLEAN_MARK) {
+            out = strip_marked_line(&out, INTRADAY_CLEAN_MARK);
+        }
+        out = ensure_marked_line(&out, INTRADAY_GUARD_MARK, &intraday_guard_js());
+    } else {
+        if out.contains(INTRADAY_GUARD_MARK) {
+            out = strip_marked_line(&out, INTRADAY_GUARD_MARK);
+        }
+        out = ensure_marked_line(&out, INTRADAY_CLEAN_MARK, &intraday_clean_js());
     }
 
     if out != src {

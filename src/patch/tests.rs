@@ -123,13 +123,30 @@ fn legacy_entries_are_full_segments() {
             .unwrap_or_else(|| panic!("{name}：LEGACY 指向了不存在的补丁"));
         assert_ne!(*legacy, p.new, "{name}：历史文本不能等于当前文本");
         if p.group != Group::Recover {
-            // 插入式补丁：旧文本 = 原锚点 + 插入的条件，所以锚点同时是首尾两端
-            // 插入式补丁的历史文本 = 原锚点的前段 + 插入的条件 + 原锚点的后段，
-            // 所以只校验首尾各 20 字符仍在（中间必然被插入了东西）。
+            // 两种注入形态，历史文本的构成不一样：
+            // ① 在锚点中间插入条件（网络层拦截）：旧文本 = 锚点前段 + 插入 + 锚点后段，
+            //    首尾两端都还在，都校验；
+            // ② 在锚点末尾追加（页内注入把 `executeJavaScript(` 展开成 `executeJavaScript("…").catch(…)`）：
+            //    `old` 本身就是 `new` 的前缀，尾部必然对不上，这类只校验首段。
+            //    判据用「old 是不是 new 的前缀」，而不是给某个补丁开白名单。
             let head: String = p.old.chars().take(20).collect();
-            let tail: String = p.old.chars().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect();
+            // 插入型：尾段同样来自锚点，但锚点本身可能很短（`handleDomReadyForNonLocalFiles(){`
+            // 只有 33 字符），取尾 20 会和插入点重叠。所以尾段改从**当前 new** 取——
+            // 插入型补丁的尾部（`(0,u.Ow)().debug(` 这类落点）历史上是稳定的，
+            // 一旦哪次改到尾部，这里会红，正好提醒补迁移时别只改中间。
+            let tail: String = p
+                .new
+                .chars()
+                .rev()
+                .take(20)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
             assert!(legacy.starts_with(&head), "{name}：历史文本的首段必须来自原锚点");
-            assert!(legacy.ends_with(&tail), "{name}：历史文本的尾段必须来自原锚点");
+            if !p.new.starts_with(p.old) {
+                assert!(legacy.ends_with(&tail), "{name}：历史文本的尾段必须来自原锚点");
+            }
             continue;
         }
         assert!(
@@ -507,6 +524,7 @@ fn apply_respects_flags_and_is_reversible() {
         adblock: false,
         charts_unlock: false,
         study_on_study: false,
+        intraday_unlock: false,
         drawings_unlock: false,
         backtest_unlock: false,
         no_auto_update: false,
@@ -545,6 +563,7 @@ fn apply_respects_flags_and_is_reversible() {
         adblock: false,
         charts_unlock: true,
         study_on_study: false,
+        intraday_unlock: false,
         drawings_unlock: false,
         backtest_unlock: false,
         no_auto_update: false,
@@ -585,7 +604,13 @@ fn alerts_assets_are_written_and_removed() {
     let preload = dir.join("preload").join("platform-preload.js");
     fs::write(&preload, "console.log('x');\n").unwrap();
 
-    let on = Flags::default();
+    // 只关心报警桥：两个守卫（推广 / 日内周期）关掉，这样全部关闭时才能逐字回原文
+    // （守卫撤下时会在 preload 留一行清理，见下面的专项用例）
+    let on = Flags {
+        adblock: false,
+        intraday_unlock: false,
+        ..Flags::default()
+    };
     install_assets(&dir, &on).unwrap();
     assert!(dir.join("tvx-alerts-engine.js").is_file(), "引擎脚本应落盘");
     assert!(dir.join("tvx-alerts-main.js").is_file(), "主进程模块应落盘");
@@ -601,8 +626,8 @@ fn alerts_assets_are_written_and_removed() {
 
     let off = Flags {
         alerts: false,
-        // 推广守卫跟的是「拦截广告弹窗」，这里也关掉才能真正回到官方原文
         adblock: false,
+        intraday_unlock: false,
         ..Flags::default()
     };
     install_assets(&dir, &off).unwrap();
@@ -610,7 +635,13 @@ fn alerts_assets_are_written_and_removed() {
     assert!(!dir.join("tvx-alerts-main.js").exists(), "关闭后主进程模块应删除");
     let p3 = fs::read_to_string(&preload).unwrap();
     assert!(!p3.contains(PRELOAD_BRIDGE_MARK), "关闭后桥应撤回");
-    assert_eq!(p3, "console.log('x');\n", "撤回后应逐字还原");
+    // 日内周期解锁也关着：preload 里会常驻一行清理（见该开关的专项用例），
+    // 撤掉它之后必须逐字回官方原文。
+    assert_eq!(
+        strip_marked_line(&p3, INTRADAY_CLEAN_MARK),
+        "console.log('x');\n",
+        "撤回后应逐字还原"
+    );
 
     // 再打开：能从关闭态恢复
     install_assets(&dir, &on).unwrap();
@@ -635,7 +666,13 @@ fn promo_guard_lives_in_preload_and_follows_adblock_flag() {
     let original = "console.log('x');\n";
     fs::write(&preload, original).unwrap();
 
-    let on = Flags { adblock: true, ..Flags::default() };
+    // 只动广告拦截：报警桥和日内守卫都关掉，否则"撤干净等于原文"的断言会被它们干扰
+    let on = Flags {
+        adblock: true,
+        alerts: false,
+        intraday_unlock: false,
+        ..Flags::default()
+    };
     install_assets(&dir, &on).unwrap();
     let p = fs::read_to_string(&preload).unwrap();
     assert_eq!(p.matches(PROMO_GUARD_MARK).count(), 1, "守卫只应写一次");
@@ -647,15 +684,232 @@ fn promo_guard_lives_in_preload_and_follows_adblock_flag() {
     install_assets(&dir, &on).unwrap();
     assert_eq!(fs::read_to_string(&preload).unwrap(), p);
 
-    // 关掉广告拦截 → 守卫撤回，preload 逐字回到官方原文
-    let off = Flags { adblock: false, alerts: false, ..Flags::default() };
+    // 关掉广告拦截 → 守卫撤回。**但键已经写进 localStorage（持久化）**，
+    // 只撤注入的话墙会一直被压着：开关写着"关"、行为却是"开"（2026-11-29 复查发现）。
+    // 所以撤回时补一行清理，下次启动把键删掉，墙才真的回来。
+    let off = Flags {
+        adblock: false,
+        alerts: false,
+        intraday_unlock: false,
+        ..Flags::default()
+    };
     install_assets(&dir, &off).unwrap();
-    assert_eq!(fs::read_to_string(&preload).unwrap(), original);
+    let p_off = fs::read_to_string(&preload).unwrap();
+    assert_eq!(p_off.matches(PROMO_GUARD_MARK).count(), 0, "守卫应撤回");
+    assert_eq!(p_off.matches(PROMO_CLEAN_MARK).count(), 1, "要留一行清理");
+    assert!(p_off.contains("removeItem"), "清理要真的删键，不是摆设");
+    assert_eq!(
+        strip_marked_line(
+            &strip_marked_line(&p_off, PROMO_CLEAN_MARK),
+            INTRADAY_CLEAN_MARK
+        ),
+        original,
+        "撤掉两条清理行后必须与官方原文逐字一致"
+    );
 
-    // 再打开 → 回来
+    // 再打开 → 清理行撤掉、守卫回来，且不同时存在两行
     install_assets(&dir, &on).unwrap();
-    assert!(fs::read_to_string(&preload).unwrap().contains(PROMO_GUARD_MARK));
+    let p_on = fs::read_to_string(&preload).unwrap();
+    assert_eq!(p_on.matches(PROMO_GUARD_MARK).count(), 1);
+    assert_eq!(p_on.matches(PROMO_CLEAN_MARK).count(), 0, "开着时不该留着清理行");
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 日内周期守卫：preload 里逐个关掉 `intraday_essential_<交易所>`。
+///
+/// 实测背景（2026-11-29）：服务端给 119 个交易所下发了 `intraday_essential_<EX>=1`，
+/// 前端 `isIntradayExchangeRestricted()` 命中后 `_restrictIntradayInterval()` 把用户选的
+/// 1m/5m 强制改成 `D`，并弹 "Unlock intraday intervals"（Basic → Essential）。
+/// `isFeatureEnabled` 先读 `localStorage["forcefeaturetoggle.<name>"]`，写 `"false"`
+/// 即判为功能关闭——这是应用自带的 `FeatureToggle.disableFeature` 通道。
+#[test]
+fn intraday_guard_lives_in_preload_and_follows_intraday_flag() {
+    let dir = std::env::temp_dir().join("tvx-intraday-guard-test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("preload")).unwrap();
+    let preload = dir.join("preload").join("platform-preload.js");
+    let original = "console.log('x');\n";
+    fs::write(&preload, original).unwrap();
+
+    // 关着的时候也要留一行清理——即使这是一份从没打过守卫的干净副本。
+    // 理由是「关开关 → 重建副本」会换一份官方 preload：如果只在"看到守卫"时才补清理，
+    // 档案里遗留的那 119 个 false 键就永远删不掉，开关写着关、分钟线却照样能看。
+    let off_only = Flags {
+        intraday_unlock: false,
+        adblock: false,
+        alerts: false,
+        ..Flags::default()
+    };
+    install_assets(&dir, &off_only).unwrap();
+    let p_clean = fs::read_to_string(&preload).unwrap();
+    assert_eq!(p_clean.matches(INTRADAY_GUARD_MARK).count(), 0, "关着不该有守卫");
+    assert_eq!(p_clean.matches(INTRADAY_CLEAN_MARK).count(), 1, "关着必须留一行清理");
+    assert!(p_clean.contains("removeItem"), "清理要真的删键");
+    assert_eq!(
+        strip_marked_line(&p_clean, INTRADAY_CLEAN_MARK),
+        original,
+        "撤掉清理行后必须与官方原文逐字一致"
+    );
+    // 幂等：关着的状态重跑，preload 不变
+    install_assets(&dir, &off_only).unwrap();
+    assert_eq!(fs::read_to_string(&preload).unwrap(), p_clean);
+
+    let on = Flags {
+        intraday_unlock: true,
+        adblock: false,
+        alerts: false,
+        ..Flags::default()
+    };
+    install_assets(&dir, &on).unwrap();
+    let p = fs::read_to_string(&preload).unwrap();
+    assert_eq!(p.matches(INTRADAY_GUARD_MARK).count(), 1, "守卫只应写一次");
+    assert!(
+        p.contains("forcefeaturetoggle.intraday_essential_"),
+        "必须按交易所写 feature toggle"
+    );
+    assert!(p.contains("\"false\""), "写成 false 页面才判为功能关闭");
+    assert!(p.starts_with(original), "守卫只能追加，不能改写官方 preload");
+
+    // 幂等：同样的开状态重跑，preload 一个字节都不变
+    install_assets(&dir, &on).unwrap();
+    assert_eq!(fs::read_to_string(&preload).unwrap(), p, "重复执行不应改动 preload");
+
+    // 守卫正文升级（老副本里还是旧版本）→ 要能就地换成新的，而不是"有标记就不管"
+    let stale = format!(
+        "{original}\n;(function(){{{INTRADAY_GUARD_MARK}var EX=[\"SSE\"];}})();\n"
+    );
+    fs::write(&preload, &stale).unwrap();
+    install_assets(&dir, &on).unwrap();
+    let upgraded = fs::read_to_string(&preload).unwrap();
+    assert_eq!(upgraded.matches(INTRADAY_GUARD_MARK).count(), 1, "不能留下两份守卫");
+    assert!(upgraded.contains("getItem(k)"), "旧正文要被替换成当前版本");
+    assert!(!upgraded.contains("var EX=[\"SSE\"]"), "旧正文不该残留");
+
+    // 关掉日内周期解锁 → 守卫撤回，并补一行清理把 localStorage 里那 119 个键删掉
+    install_assets(&dir, &off_only).unwrap();
+    let p_off = fs::read_to_string(&preload).unwrap();
+    assert_eq!(p_off.matches(INTRADAY_GUARD_MARK).count(), 0, "守卫应撤回");
+    assert_eq!(p_off.matches(INTRADAY_CLEAN_MARK).count(), 1, "要留一行清理");
+    assert!(p_off.contains("removeItem"), "清理要真的删键，否则关掉开关限制也回不来");
+    assert_eq!(
+        strip_marked_line(&p_off, INTRADAY_CLEAN_MARK),
+        original,
+        "撤掉清理行后必须与官方原文逐字一致"
+    );
+
+    // 再打开 → 清理行撤掉、守卫回来
+    install_assets(&dir, &on).unwrap();
+    let p_on = fs::read_to_string(&preload).unwrap();
+    assert_eq!(p_on.matches(INTRADAY_GUARD_MARK).count(), 1);
+    assert_eq!(p_on.matches(INTRADAY_CLEAN_MARK).count(), 0, "开着时不该留着清理行");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 清单必须覆盖用户实际会看的市场（A 股 / 港股 / 日股 / 英股 / 欧股 / 韩台澳），
+/// 否则「日内周期解锁」对那个市场形同虚设。
+#[test]
+fn intraday_guards_cover_major_exchanges() {
+    assert_eq!(INTRADAY_EXCHANGES.len(), 119, "实况清单是 119 个，数量变了要重新对账");
+    assert_eq!(
+        INTRADAY_EXCHANGES.len(),
+        INTRADAY_EXCHANGES
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        "清单里有重复项"
+    );
+    for ex in ["SSE", "SZSE", "HKEX", "TSE", "LSE", "EURONEXT", "ASX", "KRX", "TWSE"] {
+        assert!(
+            INTRADAY_EXCHANGES.contains(&ex),
+            "交易所清单缺 {ex}——服务端已对它下发 intraday_essential 限制"
+        );
+    }
+    // 美股不收这条限制，清单里不该出现（误加的代价是关闭一个本来为真的开关）
+    for ex in ["NASDAQ", "NYSE", "AMEX", "CME"] {
+        assert!(
+            !INTRADAY_EXCHANGES.contains(&ex),
+            "{ex} 不在受限清单里，不应写进守卫"
+        );
+    }
+    // 结构检查：循环写、值为字符串 false；清理行走 removeItem
+    let guard = intraday_guard_js();
+    let clean = intraday_clean_js();
+    assert!(guard.contains("for(var i=0;i<EX.length;i++)"));
+    assert!(guard.contains("\"false\""));
+    assert!(clean.contains("for(var i=0;i<EX.length;i++)"));
+    assert!(clean.contains("removeItem"));
+    for ex in INTRADAY_EXCHANGES {
+        assert!(guard.contains(&format!("\"{ex}\"")), "守卫漏了 {ex}");
+        assert!(clean.contains(&format!("\"{ex}\"")), "清理漏了 {ex}");
+    }
+}
+
+/// 生成出来的守卫脚本必须真的能跑：在 node 里对着假 localStorage 走一遍，
+/// 119 个键全写 false、清理全删掉。纯字符串断言看不出 `format!` 少个括号这种错。
+#[test]
+fn intraday_scripts_actually_run_in_node() {
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        eprintln!("跳过日内守卫行为验证：本机没有 node");
+        return;
+    }
+    let dir = std::env::temp_dir().join("tvx-intraday-node-test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let js = dir.join("probe.js");
+    fs::write(
+        &js,
+        r#"const guard = process.argv[2], clean = process.argv[3];
+const m = new Map();
+global.window = { localStorage: {
+  getItem: k => (m.has(k) ? m.get(k) : null),
+  setItem: (k, v) => m.set(k, String(v)),
+  removeItem: k => m.delete(k),
+} };
+if (typeof window === 'undefined') { console.log('no window'); process.exit(3); }
+eval(guard);
+const wrote = [...m.keys()].filter(k => k.startsWith('forcefeaturetoggle.intraday_essential_'));
+const bad = [...m.entries()].filter(([, v]) => v !== 'false');
+console.log('wrote=' + wrote.length + ' bad=' + bad.length);
+if (wrote.length < 100 || bad.length) process.exit(4);
+// 再跑一遍：值已正确就不再写（减少启动时的 localStorage 写放大）
+let writes = 0;
+const orig = window.localStorage.setItem;
+window.localStorage.setItem = (k, v) => { writes++; orig(k, v); };
+eval(guard);
+console.log('second_run_writes=' + writes);
+if (writes !== 0) process.exit(5);
+eval(clean);
+const left = [...m.keys()].filter(k => k.startsWith('forcefeaturetoggle.intraday_essential_'));
+console.log('left=' + left.length);
+if (left.length) process.exit(6);
+console.log('ok');
+"#,
+    )
+    .unwrap();
+
+    let mut last: Option<std::process::Output> = None;
+    for _ in 0..3 {
+        let out = std::process::Command::new("node")
+            .arg(&js)
+            .arg(intraday_guard_js())
+            .arg(intraday_clean_js())
+            .env_remove("NODE_OPTIONS")
+            .env_remove("ELECTRON_RUN_AS_NODE")
+            .output()
+            .expect("node 启动失败");
+        let quiet = out.stdout.is_empty() && out.stderr.is_empty();
+        last = Some(out);
+        if !quiet {
+            break;
+        }
+    }
+    let out = last.expect("至少跑过一次 node");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "守卫脚本行为不对：\n{stdout}\n{stderr}");
+    assert!(stdout.contains("ok"), "脚本没跑完：{stdout}{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -782,6 +1036,7 @@ fn apply_degrades_per_patch_and_survives_renames() {
         adblock: false,
         charts_unlock: false,
         study_on_study: false,
+        intraday_unlock: false,
         drawings_unlock: false,
         backtest_unlock: false,
         no_auto_update: false,
@@ -1033,3 +1288,336 @@ fn backtest_injection_matches_const() {
     }
 }
 
+/// adblock 的锚点不能依赖压缩后的标识符（`Zu` 这类名字每个构建都可能变）。
+///
+/// 2026-11-27 用户上报：同一个 3.5.1.8500，其余 13 条全命中，只有这条报
+/// 「锚点未命中」。原因是上游重新构建时把 `will-download` 的处理函数从 `Zu`
+/// 改成了别的名字 —— 锚点里写着 `,Zu)` 就必然失配。
+///
+/// 已实测复现与修复：把原始 index.js 里的 `e.on("will-download",Zu)` 换成 `Zx`
+/// 后，旧锚点只挂这一条（报错文本与用户截图一字不差），新锚点 14/14 全命中。
+/// 老副本兼容：已经用上一版（0.1.5）打过的副本，文本尾部是 `,e.on("will-download",Zu)`。
+///
+/// 新锚点把可变的压缩标识符截掉了（收在 `,`），所以它必须是**老文本的前缀**——
+/// 否则升级用户会看到「锚点未命中」，网络层那一条整条掉线（用户 3.5.1.8500 上就是这样）。
+/// 这里直接拿"上一版的完整文本"走一遍 apply，确认它被判为已打过、撤回也能还原。
+#[test]
+fn adblock_accepts_copy_patched_by_previous_release() {
+    let adblock = PATCHES
+        .iter()
+        .find(|p| p.name.contains("广告域名"))
+        .expect("找不到 adblock 补丁");
+    let pristine: String = PATCHES.iter().map(|p| p.old).collect::<Vec<_>>().join("\n");
+    let dir = std::env::temp_dir().join("tvx-adblock-upgrade-test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let idx = dir.join("index.js");
+
+    // 上一版打进去的形态（尾部带 `Zu)` + 后文），正是用户机器上的老副本
+    let prev_patched = format!("{}Zu),await Za()", adblock.new);
+    fs::write(&idx, pristine.replacen(adblock.old, &prev_patched, 1)).unwrap();
+
+    let on = Flags::default();
+    let r = apply(&idx, &on).unwrap();
+    assert!(r.failed.is_empty(), "老副本升级不该失败：{:?}", r.failed);
+    let st = r
+        .items
+        .iter()
+        .find(|(n, _)| *n == adblock.name)
+        .map(|(_, s)| *s)
+        .expect("报告里应有 adblock");
+    assert_eq!(st, Status::AlreadyPatched, "老文本里含新锚点，应识别为已打过");
+
+    // 撤回：交回原始锚点，客户端自己的下载处理函数原样保留
+    let off = Flags { adblock: false, ..Flags::default() };
+    let r = apply(&idx, &off).unwrap();
+    assert!(r.failed.is_empty(), "撤回不该失败：{:?}", r.failed);
+    let text = fs::read_to_string(&idx).unwrap();
+    assert!(
+        text.contains(r#"e.on("will-download",Zu)"#),
+        "撤回后必须回到原文形态，不能把客户端下载处理函数弄丢"
+    );
+
+    // 更老的两版注入（LEGACY V1/V2）同样要能就地升级：它们尾部也带 `Zu)`
+    for legacy in [LEGACY_ADBLOCK_V1, LEGACY_ADBLOCK_V2] {
+        let old_text = format!("{legacy}Zu),await Za()");
+        fs::write(&idx, pristine.replacen(adblock.old, &old_text, 1)).unwrap();
+        let r = apply(&idx, &on).unwrap();
+        assert!(r.failed.is_empty(), "旧版注入升级失败：{:?}", r.failed);
+        let text = fs::read_to_string(&idx).unwrap();
+        assert!(text.contains(adblock.new), "旧版注入没被换成当前版本");
+        assert!(
+            text.contains(r#"e.on("will-download",Zu)"#),
+            "迁移时把下载处理函数弄坏了"
+        );
+        assert_eq!(
+            text.matches("onBeforeRequest").count(),
+            old_text.matches("onBeforeRequest").count(),
+            "迁移后不该多出第二层拦截"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn adblock_anchor_ignores_minified_identifier() {
+    let adblock = PATCHES
+        .iter()
+        .find(|p| p.name.contains("广告域名"))
+        .expect("找不到 adblock 补丁");
+    for (label, text) in [("old", adblock.old), ("new", adblock.new)] {
+        assert!(
+            !text.contains(",Zu)"),
+            "{label} 里还写着压缩标识符 Zu：上游一改名这条补丁就必然失配"
+        );
+    }
+    // 只查 `,Zu)` 还不够：2026-11-28 手抖过一次，尾部写成 `,e.on("will-download",)`
+    // （多一个右括号），任何版本都对不上、构建直接报锚点未命中，而上面那条断言照样绿。
+    // 拿真实原文片段做正向断言，两种错法（留着 Zu / 多括号）都会在这里挂掉。
+    const REAL_ORIG_SAMPLE: &str =
+        r#"r({cancel:!1,requestHeaders:e.requestHeaders})})),e.on("will-download",Zu),await Za().setPlatformTheme()"#;
+    assert!(
+        REAL_ORIG_SAMPLE.contains(adblock.old),
+        "old 在真实原文里必须能命中（尾部不能多括号、不能带压缩标识符）：{:?}",
+        adblock.old
+    );
+    let replaced = REAL_ORIG_SAMPLE.replacen(adblock.old, adblock.new, 1);
+    assert!(
+        replaced.contains(r#""will-download",Zu)"#),
+        "替换后客户端自己的下载处理函数必须原样留着"
+    );
+    for (name, legacy) in LEGACY {
+        if name.contains("广告域名") {
+            assert!(!legacy.contains(",Zu)"), "LEGACY 里还写着 Zu，老副本迁移同样会失配");
+        }
+    }
+}
+
+
+/// 上游把限制去掉 / 提高额度之后，注入脚本不能变成新的限制。
+///
+/// 这是最容易被忽略的反向风险：解锁脚本都是「把上限改大」「把 gate 改成透传」，
+/// 一旦上游某天自己放开了（免费档给 200 个图表、child_limit 给 200、
+/// drawingsLimit 直接返回 null），无条件的 `return 99` / `= 99` 反而会把用户按回旧额度。
+/// 所以三条注入都要做到「只升不降」，没有限制时干脆不碰。
+///
+/// 顺带验证 dom-ready 壳：上游把 `isBrowserViewValid` 改名或让它抛错时，
+/// 壳必须退化到「直接调 handleDomReady」，否则页面注入会整批消失（比少个功能严重得多）。
+#[test]
+fn injections_stay_safe_when_upstream_removes_limits() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("跳过注入行为验证：本机没有 node");
+        return;
+    }
+    let dir = std::env::temp_dir().join("tvx-inject-safe-test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let js = dir.join("probe.js");
+    fs::write(
+        &js,
+        r##"'use strict';
+const [MULTI, STUDY, DRAW, SHELL] = process.argv.slice(2);
+const fails = [];
+const check = (name, cond) => { if (!cond) fails.push(name); };
+
+// ---------- 1) 多图表：已有更高上限时不得压低 ----------
+const multi = (limit) => {
+  const c = { _checkProFeature: () => 'denied', _planChartsLimit: () => limit };
+  global.window = { _exposed_chartWidgetCollection: c };
+  eval(MULTI);
+  return c;
+};
+{
+  const c = multi(200);
+  check('多图表把已放开的 200 压回去了', c._planChartsLimit() === 200);
+  check('多图表没解除 _checkProFeature', c._checkProFeature('x') === 'x');
+  check('多图表没把 2 提到 99', multi(2)._planChartsLimit() === 99);
+  check('多图表给「本来没有 _planChartsLimit」的实例凭空造了个方法', (() => {
+    const d = { _checkProFeature: () => 'denied' };
+    global.window = { _exposed_chartWidgetCollection: d };
+    eval(MULTI);
+    return !('_planChartsLimit' in d);
+  })());
+}
+
+// ---------- 2) 指标叠加：child_limit 已更大时不得改小 ----------
+const study = (limit) => {
+  const cfg = { limit: 800 };
+  if (limit !== undefined) cfg.child_limit = limit;
+  const mod = { getConfig: (k) => (k === 'STUDY_ON_STUDY' ? cfg : null) };
+  const rq = () => mod;
+  rq.m = { '86528': 'child_limit getConfig:' };
+  global.window = { webpackChunkprobe: { push: (a) => a[2](rq) } };
+  eval(STUDY);
+  return cfg.child_limit;
+};
+check('指标叠加把已放开的 200 压回 99', study(200) === 200);
+check('指标叠加没把 2 提到 99', study(2) === 99);
+check('指标叠加没补上缺失的 child_limit', study(undefined) === 99);
+
+// ---------- 3) 绘图：本来没限制就别碰 ----------
+const draw = (fn) => {
+  const raw = { drawingsLimit: fn };
+  const w = { model: () => ({ model: () => raw }) };
+  global.window = {
+    _exposed_chartWidgetCollection: { activeChartWidget: { value: () => w } },
+  };
+  eval(DRAW);
+  return raw;
+};
+{
+  const unlimited = () => null;
+  check('绘图把「本来就没限制」的方法替换掉了', draw(unlimited).drawingsLimit === unlimited);
+  check('绘图没解除真的 50 条限制', draw(() => 50).drawingsLimit() === null);
+}
+
+// ---------- 4) dom-ready 壳：验证方法缺失/抛错也要调 handleDomReady ----------
+{
+  const realST = global.setTimeout;
+  let scheduled = 0;
+  global.setTimeout = (fn, ms) => { scheduled++; return 0; };
+  const run = (ctx) => {
+    let handler = null;
+    const emitter = { on(ev, fn) { handler = fn; return this; } };
+    const outer = new Function('emitter', 'return eval("emitter" + arguments[1])');
+    // 直接 eval 才能保留词法 this：这里把 ctx 作为 this 调用外层函数
+    function bind() { eval('emitter' + SHELL); }
+    bind.call(ctx);
+    handler();
+  };
+  let called = 0;
+  run({ handleDomReady() { called++; } });
+  check('验证方法不存在时没调 handleDomReady', called === 1);
+  called = 0;
+  scheduled = 0;
+  run({ handleDomReady() { called++; }, isBrowserViewValid() { throw new Error('boom'); } });
+  check('验证方法抛错时没退化调 handleDomReady', called === 1);
+  check('验证方法抛错后陷入了重试', scheduled === 0);
+  called = 0;
+  run({ handleDomReady() { called++; }, isBrowserViewValid() { return true; } });
+  check('验证通过时没调 handleDomReady', called === 1);
+  // handleDomReady 自己抛错（页面注入出问题）时只能调一次：
+  // 把它当成"未就绪"去重试会把注入重复执行上千次，比一次失败严重得多。
+  called = 0;
+  scheduled = 0;
+  run({ handleDomReady() { called++; throw new Error('inject boom'); } });
+  check('handleDomReady 抛错后被重复调用', called === 1);
+  check('handleDomReady 抛错后仍安排了重试', scheduled === 0);
+  global.setTimeout = realST;
+}
+
+if (fails.length) {
+  console.log('FAIL ' + fails.join(' | '));
+  process.exit(1);
+}
+console.log('ok');
+"##,
+    )
+    .unwrap();
+
+    let mut last: Option<std::process::Output> = None;
+    for _ in 0..3 {
+        let out = std::process::Command::new("node")
+            .arg(&js)
+            .arg(MULTI_CHART_UNLOCK)
+            .arg(STUDY_ON_STUDY_UNLOCK)
+            .arg(DRAWINGS_UNLOCK)
+            .arg(DOM_READY_SHELL)
+            .env_remove("NODE_OPTIONS")
+            .env_remove("ELECTRON_RUN_AS_NODE")
+            .output()
+            .expect("node 启动失败");
+        let quiet = out.stdout.is_empty() && out.stderr.is_empty();
+        last = Some(out);
+        if !quiet {
+            break;
+        }
+    }
+    let out = last.expect("至少跑过一次 node");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "上游放开限制时注入脚本表现不对：\n{stdout}\n{stderr}"
+    );
+    assert!(stdout.contains("ok"), "脚本没跑完：{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// preload 里最多会同时挂四段注入：报警桥、推广守卫、日内守卫、日内清理。
+///
+/// 撤回时必须"删哪一行就连它前面那个注入换行一起收"，否则夹在中间的那段删掉后
+/// 会留下前后两个空行，而尾部收空行的老写法碰不到中间——开关几次 preload 就攒出一串
+/// 空行，永远回不到官方原文。老 `strip_bridge` 正是这个毛病（2026-11-29 复查抓出：
+/// 桥在中间时，关闭态的 preload 变成 `原文\n\n\n<清理行>`）。
+#[test]
+fn preload_blocks_do_not_accumulate_blank_lines() {
+    let dir = std::env::temp_dir().join("tvx-preload-blank-test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("preload")).unwrap();
+    let preload = dir.join("preload").join("platform-preload.js");
+    let original = "console.log('x');\n";
+    fs::write(&preload, original).unwrap();
+
+    let all_on = Flags::default();
+    let all_off = Flags {
+        alerts: false,
+        adblock: false,
+        intraday_unlock: false,
+        ..Flags::default()
+    };
+
+    install_assets(&dir, &all_on).unwrap();
+    let on1 = fs::read_to_string(&preload).unwrap();
+    for (label, mark) in [
+        ("报警桥", PRELOAD_BRIDGE_MARK),
+        ("推广守卫", PROMO_GUARD_MARK),
+        ("日内守卫", INTRADAY_GUARD_MARK),
+    ] {
+        assert_eq!(on1.matches(mark).count(), 1, "{label} 应恰好一份");
+    }
+    assert_eq!(on1.matches(INTRADAY_CLEAN_MARK).count(), 0, "开着时不该有清理行");
+
+    for round in 0..3 {
+        install_assets(&dir, &all_off).unwrap();
+        let off = fs::read_to_string(&preload).unwrap();
+        assert_eq!(off.matches(PRELOAD_BRIDGE_MARK).count(), 0, "第{round}轮：桥没撤掉");
+        assert_eq!(off.matches(PROMO_GUARD_MARK).count(), 0, "第{round}轮：推广守卫没撤掉");
+        assert_eq!(off.matches(INTRADAY_GUARD_MARK).count(), 0, "第{round}轮：日内守卫没撤掉");
+        assert_eq!(
+            off.matches(INTRADAY_CLEAN_MARK).count(),
+            1,
+            "第{round}轮：应只留一行日内清理"
+        );
+        // 推广守卫刚才真的挂过，所以它的清理行也必须补上（否则墙会被一直压着）
+        assert_eq!(
+            off.matches(PROMO_CLEAN_MARK).count(),
+            1,
+            "第{round}轮：推广清理行缺失"
+        );
+        assert!(
+            !off.contains("\n\n\n"),
+            "第{round}轮：preload 攒出了连续空行：{:?}",
+            &off[..off.len().min(80)]
+        );
+        assert_eq!(
+            strip_marked_line(
+                &strip_marked_line(&off, PROMO_CLEAN_MARK),
+                INTRADAY_CLEAN_MARK
+            ),
+            original,
+            "第{round}轮：撤掉清理行后必须与官方原文逐字一致"
+        );
+
+        install_assets(&dir, &all_on).unwrap();
+        let on = fs::read_to_string(&preload).unwrap();
+        assert_eq!(on, on1, "第{round}轮：重新打开后应与首次完全一致（不漂移）");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

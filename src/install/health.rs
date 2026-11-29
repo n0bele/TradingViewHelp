@@ -288,25 +288,43 @@ pub fn doctor_report() -> String {
                 );
             }
 
-            // 页内推广守卫写在 preload 里：它比页面脚本早，负责关掉那个
-            // "登录后 10 分钟自动弹、没有关闭按钮"的桌面端升级墙的定时器。
-            // 主进程补丁全绿也不代表它在——preload 是另一个文件，漏了同样要单独说。
-            if cfg.flags().adblock {
-                let preload = m
-                    .index_js()
-                    .parent()
-                    .map(|p| p.join("preload").join("platform-preload.js"));
-                let ok = preload
+            // 页内守卫写在 preload 里：它比页面脚本早，负责关掉
+            // 1) "登录后 10 分钟自动弹、没有关闭按钮"的桌面端升级墙定时器；
+            // 2) 119 个交易所把分钟/小时周期强制降级成日线的 `intraday_essential_*` 开关。
+            // 主进程补丁全绿也不代表它们在——preload 是另一个文件，漏了同样要单独说。
+            let preload_src = m
+                .index_js()
+                .parent()
+                .map(|p| p.join("preload").join("platform-preload.js"))
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            let guards = [
+                (
+                    cfg.flags().adblock,
+                    "页内推广守卫",
+                    patch::PROMO_GUARD_MARK,
+                    "自动升级墙仍会弹",
+                ),
+                (
+                    cfg.flags().intraday_unlock,
+                    "日内周期守卫",
+                    patch::INTRADAY_GUARD_MARK,
+                    "分钟/小时周期仍会被强制降级成日线并弹解锁窗口",
+                ),
+            ];
+            for (needed, label, mark, hint) in guards {
+                if !needed {
+                    continue;
+                }
+                let ok = preload_src
                     .as_ref()
-                    .and_then(|p| std::fs::read_to_string(p).ok())
-                    .map(|t| t.contains(patch::PROMO_GUARD_MARK))
+                    .map(|t| t.contains(mark))
                     .unwrap_or(false);
                 s.push_str(&format!(
-                    "页内推广守卫: {}\n",
+                    "{label}: {}\n",
                     if ok {
-                        "已就位"
+                        "已就位".to_string()
                     } else {
-                        "缺失 —— 自动升级墙仍会弹；点「重建副本」修复"
+                        format!("缺失 —— {hint}；点「重建副本」修复")
                     }
                 ));
             }

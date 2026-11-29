@@ -48,7 +48,7 @@ pub fn name_en(name: &str) -> &'static str {
 /// 实例级改写为恒放行后，仅作用于本工具托管的页面。
 /// 常量仅在测试里用于逐字漂移检查（正式文本内嵌在补丁 new 里）。
 #[cfg(test)]
-pub const MULTI_CHART_UNLOCK: &str = "(function(){try{var n=0;(function p(){var c=window._exposed_chartWidgetCollection;if(c&&'function'==typeof c._checkProFeature){c._checkProFeature=function(e){return e};c._planChartsLimit=function(){return 99}}else{n++<120&&setTimeout(p,1e3)}})()}catch(e){}})();";
+pub const MULTI_CHART_UNLOCK: &str = "(function(){try{var n=0;(function p(){var c=window._exposed_chartWidgetCollection;if(c&&'function'==typeof c._checkProFeature){c._checkProFeature=function(e){return e};var pl=c._planChartsLimit;if(typeof pl==='function')c._planChartsLimit=function(){var v=0;try{v=pl.call(c)}catch(e){}return typeof v==='number'&&v>99?v:99}}else{n++<120&&setTimeout(p,1e3)}})()}catch(e){}})();";
 
 /// 注入到图表页（dom-ready 后轮询执行）的指标叠加解锁脚本。
 /// 实测链路（CDP、登录态 free 账号）：计划配置模块在 bundle 内嵌各计划的特征配额表
@@ -61,7 +61,7 @@ pub const MULTI_CHART_UNLOCK: &str = "(function(){try{var n=0;(function p(){var 
 /// 动态定位（实测全 bundle 仅该配置模块同时满足），不硬编码 id。探针验证整串可执行。
 /// 常量仅在测试里用于逐字漂移检查（正式文本内嵌在补丁 new 里）。
 #[cfg(test)]
-pub const STUDY_ON_STUDY_UNLOCK: &str = "(function(){try{var n=0;(function p(){var ok=!1;try{var c=Object.keys(window).filter(function(k){return /webpackChunk/i.test(k)});if(c.length){var rq=null;window[c[0]].push([[Date.now()%1e6],{},function(r){rq=r}]);if(typeof rq=='function'){for(var ids=Object.keys(rq.m),i=0;i<ids.length;i++){var s=String(rq.m[ids[i]]);if(!(s.indexOf('child_limit')>=0&&s.indexOf('getConfig:')>=0))continue;var m=rq(ids[i]);if(!m||typeof m.getConfig!='function')continue;var f=m.getConfig('STUDY_ON_STUDY');if(f&&typeof f=='object'){f.child_limit=99;ok=!0;break}}}}}catch(e){}if(!(ok||n>120)){n++;setTimeout(p,1e3)}})()}catch(e){}})();";
+pub const STUDY_ON_STUDY_UNLOCK: &str = "(function(){try{var n=0;(function p(){var ok=!1;try{var c=Object.keys(window).filter(function(k){return /webpackChunk/i.test(k)});if(c.length){var rq=null;window[c[0]].push([[Date.now()%1e6],{},function(r){rq=r}]);if(typeof rq=='function'){for(var ids=Object.keys(rq.m),i=0;i<ids.length;i++){var s=String(rq.m[ids[i]]);if(!(s.indexOf('child_limit')>=0&&s.indexOf('getConfig:')>=0))continue;var m=rq(ids[i]);if(!m||typeof m.getConfig!='function')continue;var f=m.getConfig('STUDY_ON_STUDY');if(f&&typeof f=='object'){if(typeof f.child_limit!='number'||f.child_limit<99)f.child_limit=99;ok=!0;break}}}}}catch(e){}if(!(ok||n>120)){n++;setTimeout(p,1e3)}})()}catch(e){}})();";
 
 /// 注入到图表页（dom-ready 后轮询执行）的绘图数量上限解锁脚本。
 ///
@@ -98,7 +98,8 @@ pub const STUDY_ON_STUDY_UNLOCK: &str = "(function(){try{var n=0;(function p(){v
 ///
 /// 常量仅在测试里用于逐字漂移检查（正式文本内嵌在补丁 new 里）。
 #[cfg(test)]
-pub const DRAWINGS_UNLOCK: &str = "(function(){try{if(window.__tvxDraw)return;window.__tvxDraw=1;var n=0,NO=function(){return null};function ok(){try{var c=window._exposed_chartWidgetCollection,aw=c&&c.activeChartWidget,w=aw&&typeof aw.value=='function'?aw.value():null,m=w&&typeof w.model=='function'?w.model():null,raw=m&&typeof m.model=='function'?m.model():null;if(!raw)return 0;try{if(typeof raw.drawingsLimit=='function')raw.drawingsLimit=NO}catch(e){}try{var pr=Object.getPrototypeOf(raw);if(pr&&typeof pr.drawingsLimit=='function')pr.drawingsLimit=NO}catch(e){}try{return typeof raw.drawingsLimit=='function'&&null===raw.drawingsLimit()?1:0}catch(e){return 0}}catch(e){return 0}}function p(){if(ok()||n>120)return;n++;setTimeout(p,1e3)}p()}catch(e){}})();";
+pub const DRAWINGS_UNLOCK: &str = "(function(){try{if(window.__tvxDraw)return;window.__tvxDraw=1;var n=0,NO=function(){return null};function ok(){try{var c=window._exposed_chartWidgetCollection,aw=c&&c.activeChartWidget,w=aw&&typeof aw.value=='function'?aw.value():null,m=w&&typeof w.model=='function'?w.model():null,raw=m&&typeof m.model=='function'?m.model():null;if(!raw)return 0;var pk=!1,pv=null;try{pv=raw.drawingsLimit(),pk=!0}catch(e){}if(pk&&(pv===null||pv===void 0))return 1;try{if(typeof raw.drawingsLimit=='function')raw.drawingsLimit=NO}catch(e){}try{var pr=Object.getPrototypeOf(raw);if(pr&&typeof pr.drawingsLimit=='function')pr.drawingsLimit=NO}catch(e){}try{return typeof raw.drawingsLimit=='function'&&null===raw.drawingsLimit()?1:0}catch(e){return 0}}catch(e){return 0}}function p(){if(ok()||n>120)return;n++;setTimeout(p,1e3)}p()}catch(e){}})();";
+
 
 
 /// 注入到图表页的回测报告能力解锁脚本（客户端 gate）。
@@ -245,6 +246,206 @@ pub const PROMO_GUARD_MARK: &str = "/*tvx-promo-guard*/";
 
 pub const PROMO_GUARD_JS: &str = "\n;(function(){/*tvx-promo-guard*/try{var L=window.localStorage;if(!L)return;L.setItem(\"forcefeaturetoggle.tvd_paid_only_access\",\"false\")}catch(e){}})();\n";
 
+/// 关闭「拦截广告弹窗」时补的清理标记。
+///
+/// 和日内周期守卫是同一类问题：写进 localStorage 的 `forcefeaturetoggle.*` 是持久化的，
+/// 光把注入从 preload 删掉，键还在，墙会一直被压着——开关写着"关"，行为却是"开"。
+/// 所以撤回注入时补一行清理，启动时把键删掉。
+pub const PROMO_CLEAN_MARK: &str = "/*tvx-promo-clean*/";
+
+pub const PROMO_CLEAN_JS: &str = "\n;(function(){/*tvx-promo-clean*/try{var L=window.localStorage;if(L)L.removeItem(\"forcefeaturetoggle.tvd_paid_only_access\")}catch(e){}})();\n";
+
+
+/// 日内周期受限的交易所清单。
+///
+/// 取自 3.5.1.8500 的 `featureToggleState` 实况（119 个）：服务端每次登录后下发
+/// `intraday_essential_<交易所>=1`，前端 `isIntradayExchangeRestricted()` 命中后
+/// 把用户选的分钟/小时周期改成日线并弹付费墙。美股（NASDAQ/NYSE/AMEX）、美股期货
+/// （CME 等）与加密所不在清单里——误加等于关掉一个本来为真的开关，会误伤。
+pub const INTRADAY_EXCHANGES: &[&str] = &[
+    "ABAXX",
+    "ADX",
+    "AQUIS",
+    "ASX",
+    "ATHEX",
+    "BAHRAIN",
+    "BCBA",
+    "BCS",
+    "BELEX",
+    "BET",
+    "BIST",
+    "BIVA",
+    "BME",
+    "BMFBOVESPA",
+    "BMV",
+    "BSESOF",
+    "BSSE",
+    "BVB",
+    "BVC",
+    "BVCV",
+    "BVL",
+    "BVMT",
+    "BX",
+    "CBOEEU",
+    "CFFEX",
+    "CHIXAU",
+    "CSE",
+    "CSECY",
+    "CSELK",
+    "CSEMA",
+    "DFM",
+    "DSEBD",
+    "DUS",
+    "EEX",
+    "EGX",
+    "EUREX",
+    "EURONEXT",
+    "EUROTLX",
+    "FSE",
+    "FTSE",
+    "FTSEMYX",
+    "FTSEST",
+    "FWB",
+    "GETTEX",
+    "GPW",
+    "HAM",
+    "HAN",
+    "HKEX",
+    "HNX",
+    "HOSE",
+    "HSI",
+    "ICEENDEX",
+    "ICESG",
+    "IDX",
+    "JSE",
+    "KRX",
+    "KSE",
+    "LJSE",
+    "LME",
+    "LS",
+    "LSE",
+    "LSIN",
+    "LSX",
+    "LUXSE",
+    "MATBAROFEX",
+    "MILSEDEX",
+    "MSX",
+    "MUN",
+    "MYX",
+    "NAG",
+    "NASDAQDUBAI",
+    "NEWCONNECT",
+    "NGM",
+    "NSEKE",
+    "NSENG",
+    "NZX",
+    "OMXBALTIC",
+    "OMXCOP",
+    "OMXHEX",
+    "OMXICE",
+    "OMXNORDIC",
+    "OMXRSE",
+    "OMXSTO",
+    "OMXTSE",
+    "OMXVSE",
+    "OSE",
+    "OSL",
+    "PSE",
+    "PSECZ",
+    "PSX",
+    "QSE",
+    "RUS",
+    "SAPSE",
+    "SET",
+    "SGX",
+    "SHFE",
+    "SIX",
+    "SSE",
+    "SWB",
+    "SZSE",
+    "TADAWUL",
+    "TAIFEX",
+    "TASE",
+    "TFEX",
+    "TFX",
+    "TMX",
+    "TOCOM",
+    "TPEX",
+    "TRADEGATE",
+    "TSE",
+    "TSX",
+    "TSXV",
+    "TURQUOISE",
+    "TWSE",
+    "UPCOM",
+    "VIE",
+    "XETR",
+    "ZCE",
+    "ZSE",
+];
+
+/// 日内周期守卫标记（追加到 preload 末尾，可按标记整行撤回）。
+pub const INTRADAY_GUARD_MARK: &str = "/*tvx-intraday-guard*/";
+
+/// 关闭开关时补的清理标记。
+///
+/// 守卫不是"运行时改个变量"，而是往 localStorage 写 `forcefeaturetoggle.*`——
+/// 那是**持久化**的（实测落在档案的 `Local Storage/leveldb` 里，值为 `false`）。
+/// 光把 preload 里的守卫删掉，键还在，下次启动限制照样回不来（2026-11-29 复查发现）。
+/// 所以撤回时补一行清理，启动时把键删掉，功能开关交还给服务端默认值。
+pub const INTRADAY_CLEAN_MARK: &str = "/*tvx-intraday-clean*/";
+
+/// 生成守卫/清理脚本：同一份交易所清单，动作不同（避免两份清单各自漂移）。
+fn intraday_script(mark: &str, action: &str) -> String {
+    let list = INTRADAY_EXCHANGES
+        .iter()
+        .map(|e| format!("\"{e}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "\n;(function(){{{mark}try{{var L=window.localStorage;if(!L)return;var EX=[{list}];{action}}}catch(e){{}}}})();\n"
+    )
+}
+
+/// 关掉 `intraday_essential_<交易所>` 这一批开关。
+///
+/// 背景（2026-11-29 实测）：服务端在 `featureToggleState` 里为 **119 个交易所**
+/// 下发了 `intraday_essential_<EX>=1`。前端 `isIntradayExchangeRestricted()` 是：
+///
+/// ```js
+/// Boolean(si.listed_exchange) && isFeatureEnabled(`intraday_essential_${si.listed_exchange}`)
+///   && !onWidget() && !enabled(ProductFeatures.INTRADAY_EXCHANGE)
+/// ```
+///
+/// 命中后 `_restrictIntradayInterval()` 把周期改成 `D`，并 fire
+/// `PAYWALL_INTRADAY_ESSENTIAL`（页面文案 "Unlock intraday intervals"，Basic → Essential）。
+/// 免费档的套餐表里没有 `INTRADAY_EXCHANGE`（pro 才有 `{}`），所以必然命中。
+///
+/// `isFeatureEnabled` 先读 `localStorage["forcefeaturetoggle.<name>"]`，
+/// 值为 `"false"` 时直接判定关闭——这是应用自带的 `FeatureToggle.disableFeature` 通道。
+/// 在 preload（早于页面脚本）写进去，降级与弹窗都不会发生。
+///
+/// **实测**：A 股（SSE:000001）与港股（HKEX:700）设 1 分钟后 `interval='1'`、
+/// 图上正常出分钟 K 线、状态 `delayed_streaming`（这两个市场免费账号本来就是延迟数据）、
+/// 付费墙 0 个。数据由服务端照常提供，这条只拆客户端判定。
+///
+/// 清单取自当前 `window.featureToggleState` 实况（119 个）。服务端新增交易所时要跟着补，
+/// `intraday_guards_cover_major_exchanges` 用例盯住常见那几个。
+pub fn intraday_guard_js() -> String {
+    intraday_script(
+        INTRADAY_GUARD_MARK,
+        "for(var i=0;i<EX.length;i++){var k=\"forcefeaturetoggle.intraday_essential_\"+EX[i];if(L.getItem(k)!==\"false\")L.setItem(k,\"false\")}",
+    )
+}
+
+/// 把守卫写下的键删掉（关开关时用）。已删过再跑是空操作。
+pub fn intraday_clean_js() -> String {
+    intraday_script(
+        INTRADAY_CLEAN_MARK,
+        "for(var i=0;i<EX.length;i++)L.removeItem(\"forcefeaturetoggle.intraday_essential_\"+EX[i])",
+    )
+}
+
 /// 上一版（计数只存内存，重载即清零）。已打过的副本要先迁移到当前版本。
 /// handleDomReady 段的开头（补丁 new 与迁移文本都必须以它起头）
 pub const DOM_READY_HEAD: &str =
@@ -275,7 +476,7 @@ pub const SHELL_HOOK: &str = "t.handleDomReady(),void 0";
 /// 标题更新与任务通知订阅会一起丢掉几十秒（实测启动后 48~56s 页面没有任何注入）。
 /// `__tvxDR` 是代次令牌：`dom-ready` 再触发（导航）时旧循环自动退出，
 /// 保证同一页面只执行一次 `handleDomReady()`（改动前也是这个语义）。
-pub const DOM_READY_SHELL: &str = ".on(\"dom-ready\",(()=>{var t=this,n=0,g=t.__tvxDR=(t.__tvxDR||0)+1;(function r(){if(g!==t.__tvxDR)return;if(t.isBrowserViewValid())return n>0&&console.log(\"[tvx] dom-ready ready after \"+n+\" retries\"),t.handleDomReady(),void 0;n<1200?((0===n&&console.log(\"[tvx] dom-ready: browser view not ready, retrying\"),n++,setTimeout(r,250))):console.warn(\"[tvx] dom-ready: browser view still invalid after 300s\")})()}))";
+pub const DOM_READY_SHELL: &str = ".on(\"dom-ready\",(()=>{var t=this,n=0,g=t.__tvxDR=(t.__tvxDR||0)+1;(function r(){try{if(g!==t.__tvxDR)return;var v=!0;try{v=typeof t.isBrowserViewValid!==\"function\"||t.isBrowserViewValid()}catch(e){v=!0}if(v)return n>0&&console.log(\"[tvx] dom-ready ready after \"+n+\" retries\"),t.handleDomReady(),void 0;n<1200?((0===n&&console.log(\"[tvx] dom-ready: browser view not ready, retrying\"),n++,setTimeout(r,250))):console.warn(\"[tvx] dom-ready: browser view still invalid after 300s\")}catch(e){console.warn(\"[tvx] dom-ready retry failed\",e)}})()}))";
 
 /// 历史形态（v2：`handleDomReady()` 与注入耦合在同一个回调里），只用于识别待迁移的旧副本。
 pub const PROMO_SEG_HEAD_V2: &str = ".on(\"dom-ready\",(()=>{this.handleDomReady(),this.isBrowserViewValid()&&this.executeJavaScript(\"";
@@ -309,15 +510,24 @@ pub const LEGACY_OPEN_WINDOW_V2: &str = "null==n||!1===(0,M.HU)(n))return;if(/(p
 
 /// 更早一版广告网络拦截：只断了 `/api/v1/offers/` 与常见买量域名，
 /// 还没有拦 `paywall-desktop-paid-only-access` 那个自动弹墙模块。
-pub const LEGACY_ADBLOCK_V1: &str = "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",Zu)";
+pub const LEGACY_ADBLOCK_V1: &str = "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",";
 
 /// 广告网络拦截的上一版：已经拦了 `paywall-desktop-paid-only-access`，
 /// 但还没有拦「脚本计算超时」那面自动墙。老副本里是这一版，必须按整条就地升级，
 /// 否则新 old 锚点对不上 → 报「锚点未命中」，网络层整条打不进去。
 /// 再往前只拦 `/api/v1/offers/` 的那一版见 [`LEGACY_ADBLOCK_V1`]。
-pub const LEGACY_ADBLOCK_V2: &str = "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",Zu)";
+pub const LEGACY_ADBLOCK_V2: &str = "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",";
 
 /// 需要就地迁移的历史注入文本：(所属补丁名, 旧文本)
+/// 上一版注入的整段文本（改正文前那份）：老副本靠它就地升级。
+pub const LEGACY_MULTI_CHART_V1: &str = "(0,M.uY)(this.browserView.webContents.insertCSS(\"html{ -webkit-app-region: none !important;}\")),this.executeJavaScript(\"(function(){try{var n=0;(function p(){var c=window._exposed_chartWidgetCollection;if(c&&'function'==typeof c._checkProFeature){c._checkProFeature=function(e){return e};c._planChartsLimit=function(){return 99}}else{n++<120&&setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),this.executeTasks()";
+
+/// 上一版注入的整段文本（改正文前那份）：老副本靠它就地升级。
+pub const LEGACY_STUDY_ON_STUDY_V1: &str = "handleDomReadyForNonLocalFiles(){this.executeJavaScript(\"(function(){try{var n=0;(function p(){var ok=!1;try{var c=Object.keys(window).filter(function(k){return /webpackChunk/i.test(k)});if(c.length){var rq=null;window[c[0]].push([[Date.now()%1e6],{},function(r){rq=r}]);if(typeof rq=='function'){for(var ids=Object.keys(rq.m),i=0;i<ids.length;i++){var s=String(rq.m[ids[i]]);if(!(s.indexOf('child_limit')>=0&&s.indexOf('getConfig:')>=0))continue;var m=rq(ids[i]);if(!m||typeof m.getConfig!='function')continue;var f=m.getConfig('STUDY_ON_STUDY');if(f&&typeof f=='object'){f.child_limit=99;ok=!0;break}}}}}catch(e){}if(!(ok||n>120)){n++;setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),(0,u.Ow)().debug(";
+
+/// 上一版注入的整段文本（改正文前那份）：老副本靠它就地升级。
+pub const LEGACY_DRAWINGS_V1: &str = "this.allowTitleUpdate(),this.executeJavaScript(\"(function(){try{if(window.__tvxDraw)return;window.__tvxDraw=1;var n=0,NO=function(){return null};function ok(){try{var c=window._exposed_chartWidgetCollection,aw=c&&c.activeChartWidget,w=aw&&typeof aw.value=='function'?aw.value():null,m=w&&typeof w.model=='function'?w.model():null,raw=m&&typeof m.model=='function'?m.model():null;if(!raw)return 0;try{if(typeof raw.drawingsLimit=='function')raw.drawingsLimit=NO}catch(e){}try{var pr=Object.getPrototypeOf(raw);if(pr&&typeof pr.drawingsLimit=='function')pr.drawingsLimit=NO}catch(e){}try{return typeof raw.drawingsLimit=='function'&&null===raw.drawingsLimit()?1:0}catch(e){return 0}}catch(e){return 0}}function p(){if(ok()||n>120)return;n++;setTimeout(p,1e3)}p()}catch(e){}})();\").catch((()=>{})),Ge().allowAlertNotificationsSoundOnce()";
+
 pub const LEGACY: &[(&str, &str)] = &[
     ("断线自动恢复", LEGACY_HIDE_DISCONNECT),
     ("断线自动恢复", LEGACY_RECOVER_V1),
@@ -325,6 +535,11 @@ pub const LEGACY: &[(&str, &str)] = &[
     ("页面请求开窗时拦截推广链接", LEGACY_OPEN_WINDOW_V2),
     ("广告域名与推广数据网络拦截", LEGACY_ADBLOCK_V1),
     ("广告域名与推广数据网络拦截", LEGACY_ADBLOCK_V2),
+    // 三条页内注入在 2026-11-29 改成「只升不降 / 本来没限制就不碰」，正文变了。
+    // 老副本里还是旧文本，必须能就地升级，否则升级用户会直接丢这三项功能。
+    ("多图表布局解锁注入（客户端 gate）", LEGACY_MULTI_CHART_V1),
+    ("指标叠加解锁注入（客户端 gate）", LEGACY_STUDY_ON_STUDY_V1),
+    ("绘图数量解锁注入（客户端 gate）", LEGACY_DRAWINGS_V1),
 ];
 
 /// 已下线、需要从老副本里"退役"的补丁：(说明, 已打形态, 原始形态)。
@@ -408,8 +623,8 @@ pub const PATCHES: &[Patch] = &[
         //   （bundle 25597 的 `E()`）。客户端解锁改不了算力，所以这里只拦"弹窗"，
         //   A/B 实测：拦掉 → 0 个浮层、图表中心仍是 canvas、无报错弹窗；
         //   放行 → 每次加载都弹。其余 `paywall-*` 模块（用户点功能才弹的那批）一律放行。
-        old: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.on(\"will-download\",Zu)",
-        new: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|paywall-script-calculation-time|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",Zu)",
+        old: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.on(\"will-download\",",
+        new: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|paywall-script-calculation-time|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",",
     },
     Patch {
         name: "多图表布局解锁注入（客户端 gate）",
@@ -419,7 +634,7 @@ pub const PATCHES: &[Patch] = &[
         // 轮询等待页面创建图表集合实例后做实例级改写（每次 dom-ready 重新注入）。
         // old/new 尾部都带 executeTasks()，保证 old 不是 new 的子串（可重入判定依赖这点）。
         old: "(0,M.uY)(this.browserView.webContents.insertCSS(\"html{ -webkit-app-region: none !important;}\")),this.executeTasks()",
-        new: "(0,M.uY)(this.browserView.webContents.insertCSS(\"html{ -webkit-app-region: none !important;}\")),this.executeJavaScript(\"(function(){try{var n=0;(function p(){var c=window._exposed_chartWidgetCollection;if(c&&'function'==typeof c._checkProFeature){c._checkProFeature=function(e){return e};c._planChartsLimit=function(){return 99}}else{n++<120&&setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),this.executeTasks()",
+        new: "(0,M.uY)(this.browserView.webContents.insertCSS(\"html{ -webkit-app-region: none !important;}\")),this.executeJavaScript(\"(function(){try{var n=0;(function p(){var c=window._exposed_chartWidgetCollection;if(c&&'function'==typeof c._checkProFeature){c._checkProFeature=function(e){return e};var pl=c._planChartsLimit;if(typeof pl==='function')c._planChartsLimit=function(){var v=0;try{v=pl.call(c)}catch(e){}return typeof v==='number'&&v>99?v:99}}else{n++<120&&setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),this.executeTasks()",
     },
     Patch {
         name: "指标叠加解锁注入（客户端 gate）",
@@ -430,7 +645,7 @@ pub const PATCHES: &[Patch] = &[
         // 注入脚本按源码特征动态定位计划配置模块并改写共享表 child_limit → 99
         //（整串已在登录态真实页面实弹验证：getConfig/featureLimit 同步联动返回 99）。
         old: "handleDomReadyForNonLocalFiles(){(0,u.Ow)().debug(",
-        new: "handleDomReadyForNonLocalFiles(){this.executeJavaScript(\"(function(){try{var n=0;(function p(){var ok=!1;try{var c=Object.keys(window).filter(function(k){return /webpackChunk/i.test(k)});if(c.length){var rq=null;window[c[0]].push([[Date.now()%1e6],{},function(r){rq=r}]);if(typeof rq=='function'){for(var ids=Object.keys(rq.m),i=0;i<ids.length;i++){var s=String(rq.m[ids[i]]);if(!(s.indexOf('child_limit')>=0&&s.indexOf('getConfig:')>=0))continue;var m=rq(ids[i]);if(!m||typeof m.getConfig!='function')continue;var f=m.getConfig('STUDY_ON_STUDY');if(f&&typeof f=='object'){f.child_limit=99;ok=!0;break}}}}}catch(e){}if(!(ok||n>120)){n++;setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),(0,u.Ow)().debug(",
+        new: "handleDomReadyForNonLocalFiles(){this.executeJavaScript(\"(function(){try{var n=0;(function p(){var ok=!1;try{var c=Object.keys(window).filter(function(k){return /webpackChunk/i.test(k)});if(c.length){var rq=null;window[c[0]].push([[Date.now()%1e6],{},function(r){rq=r}]);if(typeof rq=='function'){for(var ids=Object.keys(rq.m),i=0;i<ids.length;i++){var s=String(rq.m[ids[i]]);if(!(s.indexOf('child_limit')>=0&&s.indexOf('getConfig:')>=0))continue;var m=rq(ids[i]);if(!m||typeof m.getConfig!='function')continue;var f=m.getConfig('STUDY_ON_STUDY');if(f&&typeof f=='object'){if(typeof f.child_limit!='number'||f.child_limit<99)f.child_limit=99;ok=!0;break}}}}}catch(e){}if(!(ok||n>120)){n++;setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),(0,u.Ow)().debug(",
     },
     Patch {
         name: "绘图数量解锁注入（客户端 gate）",
@@ -441,7 +656,7 @@ pub const PATCHES: &[Patch] = &[
         // 三处互不重叠，任一条不开都不影响其余两条命中。
         // 注入脚本把图表模型的 drawingsLimit() 打空（null 是执法函数的直接放行条件）。
         old: "this.allowTitleUpdate(),Ge().allowAlertNotificationsSoundOnce()",
-        new: "this.allowTitleUpdate(),this.executeJavaScript(\"(function(){try{if(window.__tvxDraw)return;window.__tvxDraw=1;var n=0,NO=function(){return null};function ok(){try{var c=window._exposed_chartWidgetCollection,aw=c&&c.activeChartWidget,w=aw&&typeof aw.value=='function'?aw.value():null,m=w&&typeof w.model=='function'?w.model():null,raw=m&&typeof m.model=='function'?m.model():null;if(!raw)return 0;try{if(typeof raw.drawingsLimit=='function')raw.drawingsLimit=NO}catch(e){}try{var pr=Object.getPrototypeOf(raw);if(pr&&typeof pr.drawingsLimit=='function')pr.drawingsLimit=NO}catch(e){}try{return typeof raw.drawingsLimit=='function'&&null===raw.drawingsLimit()?1:0}catch(e){return 0}}catch(e){return 0}}function p(){if(ok()||n>120)return;n++;setTimeout(p,1e3)}p()}catch(e){}})();\").catch((()=>{})),Ge().allowAlertNotificationsSoundOnce()",
+        new: "this.allowTitleUpdate(),this.executeJavaScript(\"(function(){try{if(window.__tvxDraw)return;window.__tvxDraw=1;var n=0,NO=function(){return null};function ok(){try{var c=window._exposed_chartWidgetCollection,aw=c&&c.activeChartWidget,w=aw&&typeof aw.value=='function'?aw.value():null,m=w&&typeof w.model=='function'?w.model():null,raw=m&&typeof m.model=='function'?m.model():null;if(!raw)return 0;var pk=!1,pv=null;try{pv=raw.drawingsLimit(),pk=!0}catch(e){}if(pk&&(pv===null||pv===void 0))return 1;try{if(typeof raw.drawingsLimit=='function')raw.drawingsLimit=NO}catch(e){}try{var pr=Object.getPrototypeOf(raw);if(pr&&typeof pr.drawingsLimit=='function')pr.drawingsLimit=NO}catch(e){}try{return typeof raw.drawingsLimit=='function'&&null===raw.drawingsLimit()?1:0}catch(e){return 0}}catch(e){return 0}}function p(){if(ok()||n>120)return;n++;setTimeout(p,1e3)}p()}catch(e){}})();\").catch((()=>{})),Ge().allowAlertNotificationsSoundOnce()",
     },
     Patch {
         name: "回测扩展指标解锁（客户端 gate）",

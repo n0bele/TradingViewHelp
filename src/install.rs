@@ -247,6 +247,9 @@ pub struct Config {
     /// 本地指标报警：图表页里的报警设置页 + 指标条件判断，命中后系统通知 / 邮件
     #[serde(default = "default_true")]
     pub alerts: bool,
+    /// 日内周期解锁：解除 119 个交易所「分钟/小时周期被降级成日线 + Unlock intraday intervals」
+    #[serde(default = "default_true")]
+    pub intraday_unlock: bool,
 }
 
 impl Default for Config {
@@ -262,6 +265,7 @@ impl Default for Config {
             no_auto_update: true,
             auto_recover: true,
             alerts: true,
+            intraday_unlock: true,
         }
     }
 }
@@ -277,6 +281,7 @@ impl Config {
             no_auto_update: self.no_auto_update,
             auto_recover: self.auto_recover,
             alerts: self.alerts,
+            intraday_unlock: self.intraday_unlock,
         }
     }
 }

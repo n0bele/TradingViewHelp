@@ -16,6 +16,7 @@
 - 断线自动恢复
 - 禁用自动更新
 - 本地指标报警
+- 日内周期解锁（A 股、港股的分钟线不再被强制改成日线）
 
 ## 功能没生效？按这个顺序看
 
@@ -41,21 +42,12 @@
 
 ## 构建
 
-需要 Rust stable。
+需要 Rust stable 与 MSVC 工具链（Windows）：
 
 ```bash
 cargo build --release
-# 产物：target/release/tvhelper(.exe)，Windows 另需 MSVC 工具链
+# 产物：target/release/tvhelper(.exe)
 ```
-
-命令行维护入口（release 版没有控制台，出问题先用它们把结论打出来）：
-
-| 命令 | 作用 |
-|---|---|
-| `tvhelper _version` | 版本 + 自身路径 + 文件大小，并写 `~/.tvx/version.txt` |
-| `tvhelper _doctor` | 环境自检与副本补丁清单，报告写 `~/.tvx/doctor.txt` |
-| `tvhelper _reapply` | 按当前开关重打托管副本的补丁（不开界面） |
-| `tvhelper _build` | 从系统安装构建 / 重建托管副本 |
 
 ## 交流群
 

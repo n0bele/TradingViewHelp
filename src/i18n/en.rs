@@ -44,6 +44,8 @@ pub static EN: S = S {
     cb_noupdate_hint: "Skip the update check at startup; manual check still works",
     cb_alerts: "Local indicator alerts",
     cb_alerts_hint: "Adds an Alerts button on the chart page: conditions on the current chart's symbol/timeframe/indicator, delivered via system notification or email. Runs locally only; it neither uses nor bypasses the server-side alert quota",
+    cb_intraday: "Unlock intraday intervals",
+    cb_intraday_hint: "Minute and hourly intervals are gated behind a paid tier on 119 exchanges (SSE, SZSE, HKEX, TSE, LSE, EURONEXT and more), so the client used to force your 1m/5m/15m selection back to daily and pop \"Unlock intraday intervals\". With this on, minute/hour intervals stay as selected (these markets' free data is delayed anyway). Verified: SSE Composite and HKEX 700 open on 1-minute charts with zero paywall",
     usage: "How to use",
     usage_note: "One profile = one isolated config directory; the same account can also run several windows, but may hit the server's concurrency limit - close one if feeds stop updating",
     tray_show: "Show window",

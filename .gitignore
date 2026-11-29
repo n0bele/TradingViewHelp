@@ -31,3 +31,4 @@ Thumbs.db
 
 # ---- WorkBuddy 本地项目数据（仅本机，不入库）----
 /.workbuddy/
+/.memsearch/
