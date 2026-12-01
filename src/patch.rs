@@ -702,9 +702,15 @@ pub fn install_assets(app_dir: &Path, flags: &Flags) -> Result<Vec<String>> {
             out = strip_marked_line(&out, PROMO_CLEAN_MARK);
         }
         out = ensure_marked_line(&out, PROMO_GUARD_MARK, PROMO_GUARD_JS);
+        // 顶栏售卖胶囊：服务端写进页面 HTML 的 `initData.offerButtonInfo`，与 offers
+        // feed 无关，只能靠"页面赋值前把这份数据摘掉"。无持久化副作用，关掉时直接撤行。
+        out = ensure_marked_line(&out, OFFER_BUTTON_GUARD_MARK, OFFER_BUTTON_GUARD_JS);
     } else if out.contains(PROMO_GUARD_MARK) {
         out = strip_promo_guard(&out);
         out = ensure_marked_line(&out, PROMO_CLEAN_MARK, PROMO_CLEAN_JS);
+    }
+    if !flags.adblock && out.contains(OFFER_BUTTON_GUARD_MARK) {
+        out = strip_marked_line(&out, OFFER_BUTTON_GUARD_MARK);
     }
 
     // 日内周期守卫：跟随「日内周期解锁」，开则写守卫、关则写清理。

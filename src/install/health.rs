@@ -305,6 +305,12 @@ pub fn doctor_report() -> String {
                     "自动升级墙仍会弹",
                 ),
                 (
+                    cfg.flags().adblock,
+                    "顶栏活动胶囊守卫",
+                    patch::OFFER_BUTTON_GUARD_MARK,
+                    "顶栏「Cyber Monday / Black Friday」售卖胶囊仍会显示",
+                ),
+                (
                     cfg.flags().intraday_unlock,
                     "日内周期守卫",
                     patch::INTRADAY_GUARD_MARK,

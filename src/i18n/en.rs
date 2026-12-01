@@ -29,7 +29,7 @@ pub static EN: S = S {
     btn_doctor: "Self-check",
     features: "Features",
     cb_adblock: "Block ads & billing popups",
-    cb_adblock_hint: "Blocks only what arrives on its own: ad domains and the campaign feed (/api/v1/offers/) are cancelled so full-screen promos have no data to render, and the timed desktop-only upgrade wall (no close button) is switched off too. Anything you open yourself — paywall pages, real-time data, upgrade flows — works as usual. Nothing already rendered is hidden by guessing at copy",
+    cb_adblock_hint: "Blocks only what arrives on its own: ad domains and the campaign feed (/api/v1/offers) are cancelled so full-screen promos have no data to render; the timed desktop-only upgrade wall (no close button) is switched off; the toolbar campaign pill (Cyber Monday / Black Friday) and the holiday splash artwork are replaced with the neutral ones — those two never touch the network, so they are removed at the data/asset level instead. Anything you open yourself — paywall pages, real-time data, upgrade flows — works as usual. Nothing already rendered is hidden by guessing at copy",
     cb_charts: "Multi-chart layouts",
     cb_charts_hint: "Client-side gate: free tier allows 1; the injection lifts it",
     cb_study: "Study-on-study",

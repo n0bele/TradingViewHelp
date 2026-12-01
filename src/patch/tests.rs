@@ -679,6 +679,12 @@ fn promo_guard_lives_in_preload_and_follows_adblock_flag() {
     assert!(p.contains("forcefeaturetoggle.tvd_paid_only_access"));
     assert!(p.contains("\"false\""), "必须写成 false，页面才判为功能关闭");
     assert!(p.starts_with(original), "守卫只能追加，不能改写官方 preload");
+    // 顶栏售卖胶囊守卫同属「拦截广告弹窗」，一起写入
+    assert_eq!(
+        p.matches(OFFER_BUTTON_GUARD_MARK).count(),
+        1,
+        "顶栏胶囊守卫只应写一次"
+    );
 
     // 幂等
     install_assets(&dir, &on).unwrap();
@@ -696,6 +702,11 @@ fn promo_guard_lives_in_preload_and_follows_adblock_flag() {
     install_assets(&dir, &off).unwrap();
     let p_off = fs::read_to_string(&preload).unwrap();
     assert_eq!(p_off.matches(PROMO_GUARD_MARK).count(), 0, "守卫应撤回");
+    assert_eq!(
+        p_off.matches(OFFER_BUTTON_GUARD_MARK).count(),
+        0,
+        "顶栏胶囊守卫也应撤回"
+    );
     assert_eq!(p_off.matches(PROMO_CLEAN_MARK).count(), 1, "要留一行清理");
     assert!(p_off.contains("removeItem"), "清理要真的删键，不是摆设");
     assert_eq!(
@@ -714,6 +725,134 @@ fn promo_guard_lives_in_preload_and_follows_adblock_flag() {
     assert_eq!(p_on.matches(PROMO_CLEAN_MARK).count(), 0, "开着时不该留着清理行");
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// 顶栏售卖胶囊守卫：真跑一遍，确认「页面拿不到 offerButtonInfo、其余数据完好」。
+///
+/// 背景（2026-12-01）：图表页 HTML 里由服务端内联写入
+/// `window.initData.offerButtonInfo = {offer_type:"cyber_monday", ...}`，
+/// 顶栏据此渲染 `Cyber Monday` 胶囊（实测 112×28，链到 `/black-friday/`）。
+/// 它不属于 `/api/v1/offers/` 那条数据链，网络层拦不到，只能让页面读不到这份数据。
+///
+/// 断言三件事：拿不到字段、别的字段没被动过、对象仍能被 `structuredClone`
+/// （页面会把 initData 交给工作线程/iframe；Proxy 方案会在这里抛 DataCloneError）。
+#[test]
+fn offer_button_guard_actually_runs_in_node() {
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        eprintln!("跳过顶栏胶囊守卫验证：本机没有 node");
+        return;
+    }
+    let dir = std::env::temp_dir().join("tvx-offer-button-node-test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let js = dir.join("probe.js");
+    fs::write(
+        &js,
+        r#"const guard = process.argv[2];
+global.window = {};
+// 模拟 Electron：隔离世界里的 preload 只能借 webFrame 把代码投进主世界。
+// 这里把 executeJavaScript 变成"立即在主世界执行"，因此守卫执行完，
+// 主世界里的 window 就被装上了拦截（和真实运行时同一个调用形态）。
+// 注意必须用 new Function 注入自己的 require：node 的模块作用域里 `require`
+// 会被 CommonJS 的那个抢走，`require('electron')` 直接抛 MODULE_NOT_FOUND。
+const fakeRequire = () => ({ webFrame: { executeJavaScript: (code) => {
+  new Function('window', code)(global.window);
+  return Promise.resolve();
+} } });
+new Function('require', 'window', guard)(fakeRequire, global.window);
+// 页面内联脚本的真实形态：先整份赋值，再往上挂活动字段
+window.initData = { theme: 'dark', content: { name: 'Unnamed' }, settings: {} };
+window.initData.offerButtonInfo = { offer_type: 'cyber_monday', title: 'Cyber Monday' };
+const got = window.initData.offerButtonInfo;
+if (got !== undefined) { console.log('still readable: ' + JSON.stringify(got)); process.exit(4); }
+// 页面是 `initData.offerButtonInfo && <Button/>` 这种真值判断，读到 undefined 就不渲染。
+// 键名本身必须不出现在可枚举键里（Object.keys / 展开 / JSON.stringify 都看不到）。
+if (Object.keys(window.initData).indexOf('offerButtonInfo') >= 0) {
+  console.log('key leaked into enumerable keys'); process.exit(9);
+}
+if (window.initData.theme !== 'dark' || window.initData.content.name !== 'Unnamed') {
+  console.log('broke other initData fields'); process.exit(5);
+}
+let cloned;
+try { cloned = structuredClone(window.initData); }
+catch (e) { console.log('structuredClone threw: ' + e.message); process.exit(6); }
+if (cloned.offerButtonInfo !== undefined || cloned.theme !== 'dark') {
+  console.log('clone leaked: ' + JSON.stringify(cloned)); process.exit(7);
+}
+// 页面即便整份重设 initData，也要继续被摘掉
+window.initData = { theme: 'light', offerButtonInfo: { title: 'Black Friday' } };
+if (window.initData.offerButtonInfo !== undefined || window.initData.theme !== 'light') {
+  console.log('reassign not guarded'); process.exit(8);
+}
+console.log('ok');
+"#,
+    )
+    .unwrap();
+
+    let mut last: Option<std::process::Output> = None;
+    for _ in 0..3 {
+        let out = std::process::Command::new("node")
+            .arg(&js)
+            .arg(OFFER_BUTTON_GUARD_JS)
+            .env_remove("NODE_OPTIONS")
+            .env_remove("ELECTRON_RUN_AS_NODE")
+            .output()
+            .expect("node 启动失败");
+        let quiet = out.stdout.is_empty() && out.stderr.is_empty();
+        last = Some(out);
+        if !quiet {
+            break;
+        }
+    }
+    let out = last.expect("至少跑过一次 node");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("ok"),
+        "顶栏胶囊守卫行为不对：{}\n{}",
+        stdout,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 启动闪屏的档期素材：补丁锚点必须能在真实原文里命中，且撤回能还原。
+///
+/// 闪屏是本地窗口，素材靠 `Bm()` 按本地日期表挑（first-april / halloween /
+/// black-friday / cyber-monday）。它不经过任何网络接口，所以只能改选材这一步。
+#[test]
+fn splash_campaign_art_is_neutralized() {
+    let p = PATCHES
+        .iter()
+        .find(|q| q.name.contains("启动闪屏"))
+        .expect("找不到闪屏档期补丁");
+    assert_eq!(p.group, Group::AdBlock, "要跟着「拦截广告弹窗」开关走");
+    // 真实 index.js 片段（2026-12-01，3.5.1.8500）：前后各留一点上下文，确认锚点没多/少括号
+    const REAL_SAMPLE: &str =
+        r#"eventTitle:"Cyber Monday"}],[5,Wm()]]);function Bm(){const e=Nm();return Vm.get(e)??Mm}let Um=[];"#;
+    assert!(
+        REAL_SAMPLE.contains(p.old),
+        "old 在真实原文里必须能命中：{:?}",
+        p.old
+    );
+    assert_eq!(
+        REAL_SAMPLE.matches(p.old).count(),
+        1,
+        "锚点在真实原文里只能命中 1 处"
+    );
+    assert!(!p.new.contains(p.old), "new 不能包含 old，否则无法判定是否已打过");
+    let patched = REAL_SAMPLE.replacen(p.old, p.new, 1);
+    assert!(
+        patched.contains(r#"function Bm(){return Mm}"#),
+        "打完必须固定返回普通素材"
+    );
+    assert!(
+        patched.contains(r#"eventTitle:"Cyber Monday""#),
+        "日期表要原样留着，撤回时按 old 还原"
+    );
+    assert!(
+        REAL_SAMPLE.replacen(p.old, p.new, 1).replacen(p.new, p.old, 1) == REAL_SAMPLE,
+        "撤回必须逐字还原"
+    );
 }
 
 /// 日内周期守卫：preload 里逐个关掉 `intraday_essential_<交易所>`。
@@ -1211,6 +1350,10 @@ try { A = eval('/' + body + '/'); } catch (e) { console.log('正则本身解析�
 const mustBlock = [
   'https://cn.tradingview.com/api/v1/offers/',
   'https://www.tradingview.com/api/v1/offers/?locale=zh',
+  // 同一份活动 feed 的其它写法：不许因为换了尾斜杠/查询串就漏过去
+  'https://cn.tradingview.com/api/v1/offers',
+  'https://cn.tradingview.com/api/v1/offers?locale=zh&device=desktop',
+  'https://cn.tradingview.com/api/v1/offers/active/?limit=3',
   'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
   'https://doubleclick.net/pixel.gif',
   'https://trc.taboola.com/collect',
@@ -1229,6 +1372,9 @@ const mustPass = [
   'https://cn.tradingview.com/api/v1/symbols_list/colored/?source=web-tvd',
   'https://cn.tradingview.com/api/v1/symbols_list/active/?source=web-tvd',
   'https://cn.tradingview.com/api/v1/study-templates',
+  // 活动落地页是用户自己点开的页面，不是数据源——不能连坐拦掉
+  'https://cn.tradingview.com/black-friday/?utm_source=header_offer_button',
+  'https://cn.tradingview.com/pricing/?feature=realtime',
   'https://cn.tradingview.com/api/v1/brokers/trading_panel',
   'https://static.tradingview.com/static/bundles/paywall-ad-free.19a2e325.js',
   // 用户自己点「升级」才会打开的墙，必须放行（这些是主动操作，不是自动推广）
@@ -1338,8 +1484,8 @@ fn adblock_accepts_copy_patched_by_previous_release() {
         "撤回后必须回到原文形态，不能把客户端下载处理函数弄丢"
     );
 
-    // 更老的两版注入（LEGACY V1/V2）同样要能就地升级：它们尾部也带 `Zu)`
-    for legacy in [LEGACY_ADBLOCK_V1, LEGACY_ADBLOCK_V2] {
+    // 更老的几版注入（LEGACY V1/V2/V3）同样要能就地升级：它们尾部也带 `Zu)`
+    for legacy in [LEGACY_ADBLOCK_V1, LEGACY_ADBLOCK_V2, LEGACY_ADBLOCK_V3] {
         let old_text = format!("{legacy}Zu),await Za()");
         fs::write(&idx, pristine.replacen(adblock.old, &old_text, 1)).unwrap();
         let r = apply(&idx, &on).unwrap();

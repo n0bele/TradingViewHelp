@@ -255,6 +255,36 @@ pub const PROMO_CLEAN_MARK: &str = "/*tvx-promo-clean*/";
 
 pub const PROMO_CLEAN_JS: &str = "\n;(function(){/*tvx-promo-clean*/try{var L=window.localStorage;if(L)L.removeItem(\"forcefeaturetoggle.tvd_paid_only_access\")}catch(e){}})();\n";
 
+/// 顶栏售卖胶囊守卫的标记。
+pub const OFFER_BUTTON_GUARD_MARK: &str = "/*tvx-offer-button-guard*/";
+
+/// 顶栏「Cyber Monday / Black Friday」售卖胶囊守卫。
+///
+/// 这个胶囊**不等于**活动弹窗：活动弹窗的数据来自 `/api/v1/offers/`（网络层已拦），
+/// 而胶囊是服务端直接写进图表页 HTML 的：
+///
+/// ```js
+/// window.initData.offerButtonInfo = {offer_type:"cyber_monday", title:"Cyber Monday",
+///   href:"/black-friday/?utm_source=header_offer_button", subtitle:"高达80%折扣", ...}
+/// ```
+///
+/// 实测（2026-12-01，真实档案）：它不在 localStorage / sessionStorage 里，也不是任何
+/// 网络请求的响应，所以网络层与存储层都碰不到它——只能让页面拿不到这份数据。
+///
+/// preload 跑在**隔离世界**里：`window` 与页面主世界不是同一个对象。
+/// 所以这里不能直接改 `window.initData`——那只会改到隔离世界自己的 window 上
+/// （2026-12-01 踩过：守卫行确实执行了，但页面读到的 initData 一点没变；
+/// 同文件的推广守卫之所以有效，是因为它写的是 localStorage，而 localStorage 按源共享）。
+/// 必须借 `webFrame.executeJavaScript` 把代码投进主世界执行。
+///
+/// 为什么不用 Proxy：页面会把 initData 交给 `structuredClone` / postMessage（工作线程、
+/// iframe 各一份），Proxy 过不去会直接抛 `DataCloneError`，整页初始化炸掉。
+/// 用取值器 + 删除键的原生对象则完全可序列化，最坏情况只是胶囊还在（优雅退化）。
+///
+/// 主世界里两件事一起做：先给 `window.initData` 装 setter（赶在页面内联脚本之前就生效），
+/// 再挂一个 25ms × 120 次的兜底轮询（万一执行晚于内联脚本，也能在 web bundle 渲染前摘掉）。
+pub const OFFER_BUTTON_GUARD_JS: &str = "\n;(function(){/*tvx-offer-button-guard*/try{var EF=require('electron').webFrame;if(!EF||!EF.executeJavaScript)return;function body(){if(window.__tvxOBG)return;window.__tvxOBG=1;var K='offerButtonInfo';function fix(v){if(!v||typeof v!=='object')return v;try{delete v[K]}catch(e){}try{Object.defineProperty(v,K,{get:function(){return void 0},set:function(){},enumerable:!1,configurable:!0})}catch(e){}return v}var cur;try{cur=fix(window.initData)}catch(e){}try{Object.defineProperty(window,'initData',{configurable:!0,enumerable:!0,get:function(){return cur},set:function(v){cur=fix(v)}})}catch(e){}var n=0;function tick(){try{fix(window.initData)}catch(e){}if(n++<120)setTimeout(tick,25)}tick()}var src='('+body.toString()+')();';try{var p=EF.executeJavaScript(src);if(p&&p.catch)p.catch(function(){})}catch(e){setTimeout(function(){try{var q=EF.executeJavaScript(src);if(q&&q.catch)q.catch(function(){})}catch(e2){}},60)}}catch(e){}})();\n";
+
 
 /// 日内周期受限的交易所清单。
 ///
@@ -518,6 +548,12 @@ pub const LEGACY_ADBLOCK_V1: &str = "r({cancel:!1,requestHeaders:e.requestHeader
 /// 再往前只拦 `/api/v1/offers/` 的那一版见 [`LEGACY_ADBLOCK_V1`]。
 pub const LEGACY_ADBLOCK_V2: &str = "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",";
 
+/// 广告网络拦截的上一版：`/api/v1/offers/` **要求尾斜杠**才算推广。
+/// 2026-12-01 实测把口径放宽成 `/api/v1/offers`（不限尾斜杠/后面直接跟查询串），
+/// 因为页面换一版就可能改用 `/api/v1/offers?locale=zh` 或 `/api/v1/offers/active` 的写法，
+/// 那时旧正则整条不匹配 = 活动 feed 全部放行。老副本里是这一版，必须按整条就地升级。
+pub const LEGACY_ADBLOCK_V3: &str = "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|paywall-script-calculation-time|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",";
+
 /// 需要就地迁移的历史注入文本：(所属补丁名, 旧文本)
 /// 上一版注入的整段文本（改正文前那份）：老副本靠它就地升级。
 pub const LEGACY_MULTI_CHART_V1: &str = "(0,M.uY)(this.browserView.webContents.insertCSS(\"html{ -webkit-app-region: none !important;}\")),this.executeJavaScript(\"(function(){try{var n=0;(function p(){var c=window._exposed_chartWidgetCollection;if(c&&'function'==typeof c._checkProFeature){c._checkProFeature=function(e){return e};c._planChartsLimit=function(){return 99}}else{n++<120&&setTimeout(p,1e3)}})()}catch(e){}})();\").catch((()=>{})),this.executeTasks()";
@@ -535,6 +571,7 @@ pub const LEGACY: &[(&str, &str)] = &[
     ("页面请求开窗时拦截推广链接", LEGACY_OPEN_WINDOW_V2),
     ("广告域名与推广数据网络拦截", LEGACY_ADBLOCK_V1),
     ("广告域名与推广数据网络拦截", LEGACY_ADBLOCK_V2),
+    ("广告域名与推广数据网络拦截", LEGACY_ADBLOCK_V3),
     // 三条页内注入在 2026-11-29 改成「只升不降 / 本来没限制就不碰」，正文变了。
     // 老副本里还是旧文本，必须能就地升级，否则升级用户会直接丢这三项功能。
     ("多图表布局解锁注入（客户端 gate）", LEGACY_MULTI_CHART_V1),
@@ -590,6 +627,21 @@ pub const PATCHES: &[Patch] = &[
     // 自动推广不走这里：它是页面拿 `/api/v1/offers/` 的活动数据自己渲染的，
     // 由下面的网络层拦数据源即可。老副本里残留的这三条由 [`RETIRED`] 无条件还原。
     Patch {
+        name: "启动闪屏不使用节日活动素材",
+        name_en: "Startup splash ignores campaign artwork",
+        group: Group::AdBlock,
+        // 启动闪屏是本地窗口（`app/splash/index.html`），素材按**本地日期表**挑：
+        // `Lm` 里列了 first-april / halloween / black-friday / cyber-monday 等档期，
+        // 命中档期时闪屏插画换成节日版并在标题后追加 "· Black Friday" 这类活动名。
+        // 它跟 `/api/v1/offers/` 没有任何关系，网络层拦不到，只能改选材这一步。
+        //
+        // `Bm()` 是唯一选材函数（调用点只有 showSplashWindow 一处，实测全文 1 处），
+        // 改成恒返回 `Mm`（普通 astronaut 素材 + 纯 "TradingView" 标题），
+        // 档期表 `Lm` / `Nm` 原样留着不动——撤回时按 old 还原即可。
+        old: "function Bm(){const e=Nm();return Vm.get(e)??Mm}",
+        new: "function Bm(){return Mm}",
+    },
+    Patch {
         name: "页面请求开窗时拦截推广链接",
         name_en: "Block promo windows requested by the page",
         group: Group::AdBlock,
@@ -610,6 +662,10 @@ pub const PATCHES: &[Patch] = &[
         //
         // 三条与本项目直接相关：
         // - `tradingview.com/api/v1/offers/`：页面拿活动数据自己渲染的整屏推广；
+        //   2026-12-01 起口径放宽成 `api/v1/offers`（不要求尾斜杠）：活动 feed 的具体
+        //   路径形状随前端版本而变（`/offers/`、`/offers?locale=zh`、`/offers/active`），
+        //   少匹配一次就是整场活动照常弹，所以只锚定到段前缀。
+        //   实测 5 次页面加载全部 `net::ERR_BLOCKED_BY_CLIENT`，页内可见推广元素 0 个。
         // - `paywall-desktop-paid-only-access`：桌面端"专属功能"升级墙的 JS 模块。
         //   它是 10 分钟定时器自动弹、且 `closable:!1`（没有关闭按钮）的那种。
         //   墙的加载器 `openWall` 在模块加载失败时只写日志并返回 `{shown:!1}`
@@ -624,7 +680,7 @@ pub const PATCHES: &[Patch] = &[
         //   A/B 实测：拦掉 → 0 个浮层、图表中心仍是 canvas、无报错弹窗；
         //   放行 → 每次加载都弹。其余 `paywall-*` 模块（用户点功能才弹的那批）一律放行。
         old: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.on(\"will-download\",",
-        new: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers\\/|paywall-desktop-paid-only-access|paywall-script-calculation-time|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",",
+        new: "r({cancel:!1,requestHeaders:e.requestHeaders})})),e.webRequest.onBeforeRequest(((e,r)=>{r({cancel:/(doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com|googletagservices\\.com|adservice\\.google\\.|tradingview\\.com\\/api\\/v1\\/offers|paywall-desktop-paid-only-access|paywall-script-calculation-time|taboola\\.com|outbrain\\.com|amazon-adsystem\\.com|adsrvr\\.org|rubiconproject\\.com)/.test(e.url)})})),e.on(\"will-download\",",
     },
     Patch {
         name: "多图表布局解锁注入（客户端 gate）",
