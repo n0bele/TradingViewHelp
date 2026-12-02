@@ -175,6 +175,8 @@ pub fn environment_problems() -> Vec<EnvProblem> {
 pub fn doctor_report() -> String {
     let mut s = String::new();
     s.push_str("TVHelper 环境自检\n");
+    // 助手版本必须写在报告最前面：补丁失配时第一个要排除的就是"助手版本旧于副本"。
+    s.push_str(&format!("助手版本: v{}\n", env!("CARGO_PKG_VERSION")));
     s.push_str(&format!("平台: {}\n", std::env::consts::OS));
     #[cfg(windows)]
     let vars = ["USERPROFILE", "APPDATA", "LOCALAPPDATA"];
@@ -284,7 +286,8 @@ pub fn doctor_report() -> String {
                 s.push_str(&format!("  未生效: {}\n", failed.join("、")));
                 s.push_str(
                     "  说明: 单条锚点没对上只影响该功能，其它补丁照常工作；\n\
-                     \x20       上游代码结构变了才会这样，重建副本通常也修不了，请把这份报告反馈\n",
+                     \x20       先确认助手版本不旧于副本（副本若是更新版助手打的，旧助手必然对不上，\n\
+                     \x20       这种情况重建副本没用，换同版本助手即可）；确认同版本后仍失配才是上游改版\n",
                 );
             }
 

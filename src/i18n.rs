@@ -374,15 +374,21 @@ impl Lang {
     }
 
     /// 部分补丁锚点未命中：单条失效不阻塞其余功能
+    ///
+    /// 两种成因要区分开，否则用户会被"上游代码结构已变"骗去重建副本：
+    /// 1) **助手比副本旧**：副本是被更新版本的助手打过的，新注入文本老版本不认，
+    ///    拿旧锚点去匹配当然对不上（2026-12-02 桌面版 0.1.6 对新副本就是这样）。
+    ///    这种情况下重建副本没用，先把助手换成同一版本。
+    /// 2) 真上游改版：锚点确实不存在了。
     pub fn log_patch_partial(&self, failed: &[String]) -> String {
         self.pick(
             format!(
-                "⚠ 有 {} 项补丁未生效（上游代码结构可能已变）：{}。其余功能正常；可在关闭 TradingView 后重建副本",
+                "⚠ 有 {} 项补丁未生效（副本可能被更新版本的助手打过，或上游代码结构已变）：{}。其余功能正常；先把助手换成与副本同版本，仍不行再关闭 TradingView 重建副本",
                 failed.len(),
                 failed.join("、")
             ),
             format!(
-                "⚠ {} patch(es) did not apply (upstream code may have changed): {}. Other features are unaffected; rebuild the copy after closing TradingView",
+                "⚠ {} patch(es) did not apply (the copy may have been patched by a newer helper, or upstream code changed): {}. Other features are unaffected; first use a helper of the same version, then rebuild the copy with TradingView closed",
                 failed.len(),
                 failed.join(", ")
             ),

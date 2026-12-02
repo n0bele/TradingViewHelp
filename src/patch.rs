@@ -514,7 +514,7 @@ pub fn apply(index_js: &Path, flags: &Flags) -> Result<ApplyReport> {
                 let Some(w) = WILD_ANCHORS.iter().find(|w| w.patch == p.name) else {
                     report.push((p.name, Status::Failed));
                     report.failed.push(format!(
-                        "{}：锚点未命中（上游代码结构已变，需要更新补丁集）",
+                        "{}：锚点未命中（上游可能已改版，或副本由更新版本助手打过）",
                         p.name
                     ));
                     continue;
